@@ -11,49 +11,103 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
 
+import { messageFor } from '../core/api/api-error';
+import { ToastService } from '../core/ui/toast.service';
 import { GeneratedHandoff } from '../generator/generated-handoff';
+import { Dialog } from '../shared/dialog';
 import { Icon } from '../shared/icon';
 import { AddCredentialDialog } from './add-credential.dialog';
 import { CredentialDetails } from './credential-details';
 import { CredentialRow } from './credential-row';
 import { CredentialsStore } from './credentials.store';
+import { FolderDialog, type FolderEdit } from './folder-dialog';
+import { FolderRow } from './folder-row';
 
 const NARROW = '(max-width: 960px)';
 
 /**
  * Two pane vault. The list stays put while the detail pane follows the selection, which is
  * kept in the `item` query parameter so the browser back button behaves on phones, where the
- * detail replaces the list. Only the random credential id goes in the URL, never content.
+ * detail replaces the list. The open folder is the `folder` parameter for the same reason.
+ * Only random ids go in the URL, never content.
  */
 @Component({
   selector: 'app-credentials-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, CredentialRow, CredentialDetails, AddCredentialDialog],
+  imports: [
+    Icon,
+    Dialog,
+    CredentialRow,
+    CredentialDetails,
+    AddCredentialDialog,
+    FolderRow,
+    FolderDialog,
+  ],
   host: { '(document:keydown)': 'onGlobalKey($event)', '(keydown)': 'onListKey($event)' },
   template: `
-    @if (store.state() === 'ready' && store.entries().length === 0) {
+    @if (store.state() === 'ready' && !store.entries().length && !store.folders().length) {
       <div class="empty-wrap">
         <div class="empty">
           <h2>Your vault is empty</h2>
           <p class="muted">
             Add your first login. It is encrypted on this device before it is saved.
           </p>
-          <button type="button" class="btn btn-primary" (click)="openAdd()">Add credential</button>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-secondary" (click)="openNewFolder()">
+              Add folder
+            </button>
+            <button type="button" class="btn btn-primary" (click)="openAdd()">
+              Add credential
+            </button>
+          </div>
         </div>
       </div>
     } @else {
       <div class="vault" [class.has-selection]="!!selectedEntry()">
         <section class="list-pane" aria-labelledby="vault-title">
+          @if (folder()) {
+            <button type="button" class="btn btn-ghost btn-sm up" (click)="openFolder(null)">
+              <app-icon name="arrow-left" [size]="16" /> Vault
+            </button>
+          }
           <header class="pane-head">
             <div class="title">
-              <h1 id="vault-title">Vault</h1>
+              <h1 id="vault-title">
+                {{ folder() ? (folder()?.name ?? 'Unreadable folder') : 'Vault' }}
+              </h1>
               @if (store.state() === 'ready') {
-                <span class="count tabular">{{ store.entries().length }}</span>
+                <span class="count tabular">{{ folder()?.count ?? store.entries().length }}</span>
               }
             </div>
-            <button type="button" class="btn btn-primary btn-sm" (click)="openAdd()">
-              Add credential
-            </button>
+            <div class="head-actions">
+              @if (folder(); as f) {
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Rename folder"
+                  title="Rename folder"
+                  (click)="folderEdit.set({ id: f.id, name: f.name ?? '' })"
+                >
+                  <app-icon name="pencil" [size]="16" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Delete folder"
+                  title="Delete folder"
+                  (click)="deletingFolder.set(true)"
+                >
+                  <app-icon name="trash" [size]="16" />
+                </button>
+              } @else {
+                <button type="button" class="btn btn-secondary btn-sm" (click)="openNewFolder()">
+                  Add folder
+                </button>
+              }
+              <button type="button" class="btn btn-primary btn-sm" (click)="openAdd()">
+                Add credential
+              </button>
+            </div>
           </header>
 
           <div class="search input-group">
@@ -88,11 +142,18 @@ const NARROW = '(max-width: 960px)';
               </div>
             }
             @case ('ready') {
-              @if (store.visible().length === 0) {
+              @if (store.query().trim() && !view().credentials.length) {
                 <p class="state muted">No credentials match "{{ store.query() }}".</p>
+              } @else if (!view().folders.length && !view().credentials.length) {
+                <p class="state muted">
+                  This folder is empty. Add a credential here, or move one in from its details.
+                </p>
               } @else {
-                <ul #list class="list" aria-label="Credentials">
-                  @for (e of store.visible(); track e.id) {
+                <ul #list class="list" [attr.aria-label]="folder() ? 'Folder contents' : 'Vault'">
+                  @for (f of view().folders; track f.id) {
+                    <li><app-folder-row [folder]="f" (opened)="openFolder(f.id)" /></li>
+                  }
+                  @for (e of view().credentials; track e.id) {
                     <li>
                       <app-credential-row
                         [entry]="e"
@@ -117,6 +178,7 @@ const NARROW = '(max-width: 960px)';
               <app-credential-details
                 [credentialId]="e.id"
                 [meta]="meta"
+                [folderId]="e.folderId"
                 (deleted)="select(null)"
               />
             }
@@ -132,9 +194,43 @@ const NARROW = '(max-width: 960px)';
     <app-add-credential-dialog
       [open]="adding()"
       [initialPassword]="prefill()"
+      [folderId]="folder()?.id ?? null"
       (closed)="closeAdd()"
       (created)="select($event)"
     />
+    <app-folder-dialog
+      [edit]="folderEdit()"
+      (closed)="folderEdit.set(null)"
+      (created)="openFolder($event)"
+    />
+    @if (folder(); as f) {
+      <app-dialog
+        heading="Delete folder?"
+        [description]="deleteFolderText()"
+        [width]="420"
+        [open]="deletingFolder()"
+        (closed)="deletingFolder.set(false)"
+      >
+        @if (folderError()) {
+          <p class="alert alert-error" role="alert">
+            <app-icon name="alert-circle" [size]="16" /><span>{{ folderError() }}</span>
+          </p>
+        }
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-secondary" (click)="deletingFolder.set(false)">
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            (click)="removeFolder(f.id)"
+            [disabled]="folderBusy()"
+          >
+            Delete folder
+          </button>
+        </div>
+      </app-dialog>
+    }
   `,
   styles: `
     :host {
@@ -164,9 +260,32 @@ const NARROW = '(max-width: 960px)';
       display: flex;
       align-items: center;
       gap: 8px;
+      min-width: 0;
     }
     h1 {
       font-size: 1.125rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .up {
+      align-self: flex-start;
+      margin: -6px 0 -4px -4px;
+    }
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .empty-actions {
+      display: flex;
+      gap: 8px;
     }
     .count {
       padding: 1px 7px;
@@ -283,6 +402,7 @@ const NARROW = '(max-width: 960px)';
 export class CredentialsPage {
   protected readonly store = inject(CredentialsStore);
   private readonly handoff = inject(GeneratedHandoff);
+  private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('search');
@@ -297,6 +417,28 @@ export class CredentialsPage {
   protected readonly selectedEntry = computed(() => {
     const id = this.selectedId();
     return id ? (this.store.entries().find((e) => e.id === id && e.meta) ?? null) : null;
+  });
+  private readonly folderParam = toSignal(
+    this.route.queryParamMap.pipe(map((q) => q.get('folder'))),
+    { initialValue: null },
+  );
+  /** The open folder. An id that is unknown, for instance after a delete, shows the top level. */
+  protected readonly folder = computed(() => {
+    const id = this.folderParam();
+    return id ? (this.store.folders().find((f) => f.id === id) ?? null) : null;
+  });
+  protected readonly view = computed(() => this.store.view(this.folder()?.id ?? null));
+  protected readonly folderEdit = signal<FolderEdit | null>(null);
+  protected readonly deletingFolder = signal(false);
+  protected readonly folderBusy = signal(false);
+  protected readonly folderError = signal('');
+  protected readonly deleteFolderText = computed(() => {
+    const f = this.folder();
+    if (!f) return '';
+    const name = f.name ?? 'this folder';
+    if (!f.count) return `Delete ${name}? It is empty.`;
+    const what = f.count === 1 ? 'Its credential moves' : `Its ${f.count} credentials move`;
+    return `Delete ${name}? ${what} back to the main list, nothing else is deleted.`;
   });
   protected readonly adding = signal(false);
   protected readonly prefill = signal<string | null>(null);
@@ -318,6 +460,35 @@ export class CredentialsPage {
       queryParamsHandling: 'merge',
       replaceUrl: !narrow || id === null,
     });
+  }
+
+  /** Pushes a history entry, so the back button leaves the folder. */
+  protected openFolder(id: string | null): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { folder: id, new: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  protected openNewFolder(): void {
+    this.folderEdit.set({ id: null, name: '' });
+  }
+
+  protected async removeFolder(id: string): Promise<void> {
+    this.folderBusy.set(true);
+    this.folderError.set('');
+    try {
+      const name = this.folder()?.name ?? 'The folder';
+      await this.store.removeFolder(id);
+      this.deletingFolder.set(false);
+      this.toast.show(`${name} was deleted.`, 'success');
+      this.openFolder(null);
+    } catch (e) {
+      this.folderError.set(messageFor(e));
+    } finally {
+      this.folderBusy.set(false);
+    }
   }
 
   protected openAdd(): void {
@@ -368,7 +539,9 @@ export class CredentialsPage {
       return;
     }
     this.focusRow(next, e);
-    if (!matchMedia(NARROW).matches) rows[Math.min(next, rows.length - 1)]?.click();
+    // Folders open only on Enter or click, otherwise arrowing past one would jump into it.
+    const row = rows[Math.min(next, rows.length - 1)];
+    if (!matchMedia(NARROW).matches && !row?.classList.contains('folder-btn')) row?.click();
   }
 
   private rowButtons(): HTMLButtonElement[] {

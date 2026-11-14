@@ -16,7 +16,7 @@ use tower_http::{
     set_header::SetResponseHeaderLayer, timeout::TimeoutLayer, trace::TraceLayer,
 };
 
-use crate::{account, auth, credentials, error, http, oidc, state::AppState};
+use crate::{account, auth, credentials, error, folders, http, oidc, state::AppState};
 
 /// Large enough for two maximum size blobs in base64 plus JSON overhead.
 pub const BODY_LIMIT: usize = 64 * 1024;
@@ -49,7 +49,13 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/credentials",
             get(credentials::handlers::list).post(credentials::handlers::create),
         )
-        .route("/credentials/{id}", delete(credentials::handlers::delete));
+        .route("/credentials/{id}", delete(credentials::handlers::delete))
+        .route("/credentials/{id}/folder", put(credentials::handlers::move_to_folder))
+        .route("/folders", get(folders::handlers::list).post(folders::handlers::create))
+        .route(
+            "/folders/{id}",
+            put(folders::handlers::rename).delete(folders::handlers::delete),
+        );
 
     let api = if state.config.expose_openapi {
         api.route("/openapi.json", get(|| async { Json(crate::openapi::document()) }))

@@ -119,7 +119,7 @@ class VaultCrypto {
   }
 
   CredentialMeta openMeta(SecureKey vaultKey, String id, String blobB64) {
-    final v = _openJson(vaultKey, id, 'meta', blobB64);
+    final v = _openJson(vaultKey, credentialAad(id, 'meta'), blobB64);
     final name = v['name'];
     final username = v['username'];
     if (name is! String || username is! String) throw const CryptoError(CryptoErrorCode.decryptFailed);
@@ -133,15 +133,32 @@ class VaultCrypto {
   }
 
   CredentialSecret openSecret(SecureKey vaultKey, String id, String blobB64) {
-    final v = _openJson(vaultKey, id, 'secret', blobB64);
+    final v = _openJson(vaultKey, credentialAad(id, 'secret'), blobB64);
     final password = v['password'];
     if (password is! String) throw const CryptoError(CryptoErrorCode.decryptFailed);
     final mfa = v['mfaSecret'];
     return CredentialSecret(password: password, mfaSecret: mfa is String ? mfa : null);
   }
 
-  Map<String, dynamic> _openJson(SecureKey key, String id, String field, String blobB64) {
-    final plain = open(sodium, key, _decode(blobB64), credentialAad(id, field));
+  /// Folder names are sealed like credential fields under their own AAD (SPEC 3.6.1). The
+  /// plaintext is a JSON object so later clients can add keys such as a colour.
+  String sealFolderName(SecureKey vaultKey, String id, String name) {
+    final plain = Uint8List.fromList(utf8.encode(jsonEncode({'name': name})));
+    try {
+      return base64.encode(seal(sodium, vaultKey, plain, folderAad(id)));
+    } finally {
+      wipe(plain);
+    }
+  }
+
+  String openFolderName(SecureKey vaultKey, String id, String blobB64) {
+    final name = _openJson(vaultKey, folderAad(id), blobB64)['name'];
+    if (name is! String) throw const CryptoError(CryptoErrorCode.decryptFailed);
+    return name;
+  }
+
+  Map<String, dynamic> _openJson(SecureKey key, String aad, String blobB64) {
+    final plain = open(sodium, key, _decode(blobB64), aad);
     try {
       final decoded = jsonDecode(utf8.decode(plain));
       if (decoded is! Map<String, dynamic>) throw const CryptoError(CryptoErrorCode.decryptFailed);

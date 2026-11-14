@@ -61,11 +61,22 @@ class CredentialRow {
   CredentialRow.fromJson(Map<String, dynamic> json)
     : id = _field<String>(json, 'id'),
       meta = _field<String>(json, 'meta'),
-      secret = _field<String>(json, 'secret');
+      secret = _field<String>(json, 'secret'),
+      folderId = json['folderId'] is String ? json['folderId'] as String : null;
 
   final String id;
   final String meta;
   final String secret;
+
+  /// Null when the credential is in no folder, and always null from servers without folders.
+  final String? folderId;
+}
+
+class FolderRow {
+  FolderRow.fromJson(Map<String, dynamic> json) : id = _field<String>(json, 'id'), name = _field<String>(json, 'name');
+
+  final String id;
+  final String name;
 }
 
 class OidcExchange {

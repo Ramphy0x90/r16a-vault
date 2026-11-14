@@ -19,6 +19,10 @@ const _minBlob = 1 + nonceBytes + 16;
 const vaultKeyAad = 'r16a-vault:vk:v1';
 
 String credentialAad(String id, String field) => 'r16a-vault:cred:v1:${id.toLowerCase()}:$field';
+String folderAad(String id) => 'r16a-vault:folder:v1:${id.toLowerCase()}:name';
+
+/// Longest folder name any client lets the user type.
+const maxFolderName = 100;
 
 class KdfParams {
   const KdfParams({required this.opslimit, required this.memlimit, this.alg = 'argon2id13'});

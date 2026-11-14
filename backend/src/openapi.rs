@@ -28,9 +28,14 @@ use utoipa::OpenApi;
         crate::account::handlers::revoke_session,
         crate::credentials::handlers::list,
         crate::credentials::handlers::create,
+        crate::credentials::handlers::move_to_folder,
         crate::credentials::handlers::delete,
+        crate::folders::handlers::list,
+        crate::folders::handlers::create,
+        crate::folders::handlers::rename,
+        crate::folders::handlers::delete,
     ),
-    tags((name = "auth"), (name = "oidc"), (name = "account"), (name = "credentials"))
+    tags((name = "auth"), (name = "oidc"), (name = "account"), (name = "credentials"), (name = "folders"))
 )]
 pub struct ApiDoc;
 

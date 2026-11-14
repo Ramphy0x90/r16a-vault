@@ -14,9 +14,11 @@ import {
   toBase64,
   unwrapVaultKey,
   wrapVaultKey,
+  openFolderName,
   openMeta,
   openSecret,
   sealCredential,
+  sealFolderName,
   type CredentialMeta,
   type CredentialSecret,
   type KdfParams,
@@ -117,6 +119,14 @@ export class VaultCryptoService {
 
   async openSecret(vaultKey: Uint8Array, id: string, blobB64: string): Promise<CredentialSecret> {
     return openSecret(await loadSodium(), vaultKey, id, blobB64);
+  }
+
+  async sealFolderName(vaultKey: Uint8Array, id: string, name: string): Promise<string> {
+    return sealFolderName(await loadSodium(), vaultKey, id, name);
+  }
+
+  async openFolderName(vaultKey: Uint8Array, id: string, blobB64: string): Promise<string> {
+    return openFolderName(await loadSodium(), vaultKey, id, blobB64);
   }
 
   private wipe(sodium: Sodium, keys: Subkeys): void {

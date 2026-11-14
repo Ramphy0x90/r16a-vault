@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into credentials (id, user_id, meta_ct, secret_ct) values ($1, $2, $3, $4)\n         on conflict (user_id, id) do nothing\n         returning id, meta_ct, secret_ct, created_at, updated_at",
+  "query": "insert into folders (id, user_id, name_ct) values ($1, $2, $3)\n         on conflict (user_id, id) do nothing\n         returning id, name_ct, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -9,51 +9,40 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "meta_ct",
+        "name": "name_ct",
         "type_info": "Bytea",
         "origin": {
           "Table": {
-            "table": "credentials",
-            "name": "meta_ct"
+            "table": "folders",
+            "name": "name_ct"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "secret_ct",
-        "type_info": "Bytea",
-        "origin": {
-          "Table": {
-            "table": "credentials",
-            "name": "secret_ct"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "created_at"
           }
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "updated_at"
           }
         }
@@ -63,7 +52,6 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Bytea",
         "Bytea"
       ]
     },
@@ -71,9 +59,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "68406958cb4a3e4628c47e1e0fdcd05264dff2132b6dc7bb1f661bf1f6b4cfc0"
+  "hash": "0ab8b7bdf084d6068451ad5c844c8adb7060e3c73434e31633ceb10f63358143"
 }

@@ -11,11 +11,11 @@ The Zaltys API server. Rust 2024 (MSRV 1.94), axum 0.8, sqlx 0.9 on PostgreSQL 1
 - Binary fields arrive as base64 and are checked by `http/wire.rs` (length, version byte). The server never inspects ciphertext beyond the envelope.
 - Errors are `AppError` (`error/mod.rs`), rendered as RFC 9457 problem+json with `type` `urn:r16a:problem:<slug>` and a `requestId`. `Internal(String)` is logged, never shown. Never put secrets or input values into an error.
 - Proof endpoints (anything that verifies an `authKey`) must call `state.ip_limiter.check(ip)` and go through `auth::service::verify_proof`, which claims throttle buckets before Argon2 runs. Prelogin and OIDC redirects use `state.prelogin_limiter`.
-- Credential queries always filter on the session's `user_id`. Not found and not owned both return 404.
+- Credential and folder queries always filter on the session's `user_id`. Not found and not owned both return 404. A credential's `folder_id` is a composite foreign key with `user_id`, so a foreign folder fails the key and is mapped to 404. Deleting a folder clears `folder_id` in the service first, because `on delete set null (column)` needs PostgreSQL 15.
 
 ## Module layout
 
-`main.rs` (subcommands `serve`, `migrate`, `healthcheck`), `app.rs` (router and middleware order), `config/` (env parsing, fail fast), `error/`, `http/` (CSRF, client IP, rate limiter, request id, JSON and base64 wire helpers), `auth/` (prelogin, register, login, unlock, logout, throttle, username normalisation), `sessions/` (token issue and rotation, `AnySession` and `FullSession` extractors, cleanup task), `account/` (`/me`, sessions list, change password, delete), `credentials/`, `oidc/`, `crypto/` (server hashing and HMAC only, no vault crypto), `openapi.rs`, `state.rs`.
+`main.rs` (subcommands `serve`, `migrate`, `healthcheck`), `app.rs` (router and middleware order), `config/` (env parsing, fail fast), `error/`, `http/` (CSRF, client IP, rate limiter, request id, JSON and base64 wire helpers), `auth/` (prelogin, register, login, unlock, logout, throttle, username normalisation), `sessions/` (token issue and rotation, `AnySession` and `FullSession` extractors, cleanup task), `account/` (`/me`, sessions list, change password, delete), `credentials/`, `folders/` (encrypted folder names, decision 031), `oidc/`, `crypto/` (server hashing and HMAC only, no vault crypto), `openapi.rs`, `state.rs`.
 
 ## How to do common tasks
 

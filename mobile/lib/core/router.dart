@@ -55,6 +55,17 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'add',
                     builder: (_, state) => AddCredentialScreen(initialPassword: state.extra as String?),
                   ),
+                  // The folder id is random and says nothing about the folder or its name.
+                  GoRoute(
+                    path: 'folder/:id',
+                    builder: (_, state) => CredentialsScreen(folderId: state.pathParameters['id']),
+                    routes: [
+                      GoRoute(
+                        path: 'add',
+                        builder: (_, state) => AddCredentialScreen(folderId: state.pathParameters['id']),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ],

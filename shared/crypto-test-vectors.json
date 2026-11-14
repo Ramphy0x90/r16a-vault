@@ -8,6 +8,7 @@
     "tagBytes": 16,
     "vaultKeyAad": "r16a-vault:vk:v1",
     "credentialAadTemplate": "r16a-vault:cred:v1:{credentialId}:{field}",
+    "folderAadTemplate": "r16a-vault:folder:v1:{folderId}:name",
     "authContext": "r16aauth",
     "authSubkeyId": 1,
     "wrapContext": "r16awrap",
@@ -76,6 +77,14 @@
       "blobHex": "015a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fbb92ec2c8dd49e3bf8f4216cbae88c02c8a364dab84045392542c1a96608e6b46d97a89488ff16a58b574ea4175332f425a9c2eaff9c739b2129f91b6a7b8680bfbed223e8c12a8fa896a193e637ce9"
     }
   },
+  "folder": {
+    "vaultKeyHex": "c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1",
+    "folderId": "0192f6c8-7d3e-4b1a-8c62-5e0f2a9d4b31",
+    "plaintext": "{\"name\":\"Trabajo 💼\"}",
+    "aad": "r16a-vault:folder:v1:0192f6c8-7d3e-4b1a-8c62-5e0f2a9d4b31:name",
+    "nonceHex": "6e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f",
+    "blobHex": "016e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f70ee877ac84a43a70733abb4bc37cf63c84e3505e50b1741fa9a717e11ab2a28a1292efa0745ba"
+  },
   "negative": {
     "vaultKeyHex": "c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1",
     "cases": [
@@ -98,6 +107,21 @@
         "name": "truncated",
         "blobHex": "01464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7801f27a442b86dc69be5ea3677b426",
         "aad": "r16a-vault:cred:v1:0192f6c8-4b2a-4e7d-9a51-3c9e1d7b2a10:meta"
+      },
+      {
+        "name": "folder-blob-as-credential-meta",
+        "blobHex": "016e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f70ee877ac84a43a70733abb4bc37cf63c84e3505e50b1741fa9a717e11ab2a28a1292efa0745ba",
+        "aad": "r16a-vault:cred:v1:0192f6c8-7d3e-4b1a-8c62-5e0f2a9d4b31:meta"
+      },
+      {
+        "name": "meta-blob-as-folder-name",
+        "blobHex": "01464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7801f27a442b86dc69be5ea3677b426134d4aece8f01602e848e14df9b2daaf404e0d2a8628ea14c8e03391a8d800295108875de132b139a0f92112b0f7ec980944361bff62bf60167c0d43090c00e2270758c0957ea7f2af98e24df8cd103d566022b2d69758ab",
+        "aad": "r16a-vault:folder:v1:0192f6c8-4b2a-4e7d-9a51-3c9e1d7b2a10:name"
+      },
+      {
+        "name": "folder-blob-under-other-folder",
+        "blobHex": "016e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f70ee877ac84a43a70733abb4bc37cf63c84e3505e50b1741fa9a717e11ab2a28a1292efa0745ba",
+        "aad": "r16a-vault:folder:v1:0192f6c8-4b2a-4e7d-9a51-3c9e1d7b2a10:name"
       },
       {
         "name": "flipped-tag-bit",

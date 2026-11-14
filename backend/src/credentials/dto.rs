@@ -13,6 +13,16 @@ pub struct CreateCredentialRequest {
     pub meta: String,
     #[schema(format = Byte)]
     pub secret: String,
+    /// Folder to file the credential in. Absent or null means no folder.
+    #[serde(default)]
+    pub folder_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveCredentialRequest {
+    /// Target folder, or null to take the credential out of its folder.
+    pub folder_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -23,6 +33,8 @@ pub struct CredentialDto {
     pub meta: String,
     #[schema(format = Byte)]
     pub secret: String,
+    /// Null when the credential is in no folder.
+    pub folder_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,

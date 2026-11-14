@@ -2,6 +2,7 @@ import {
   CryptoError,
   credentialAad,
   encodeUtf8,
+  folderAad,
   fromBase64,
   open,
   seal,
@@ -72,7 +73,7 @@ export function openMeta(
   id: string,
   blobB64: string,
 ): CredentialMeta {
-  const value = openJson(sodium, vaultKey, id, 'meta', blobB64);
+  const value = openJson(sodium, vaultKey, credentialAad(id, 'meta'), blobB64);
   if (typeof value['name'] !== 'string' || typeof value['username'] !== 'string') {
     throw new CryptoError('decrypt-failed');
   }
@@ -91,7 +92,7 @@ export function openSecret(
   id: string,
   blobB64: string,
 ): CredentialSecret {
-  const value = openJson(sodium, vaultKey, id, 'secret', blobB64);
+  const value = openJson(sodium, vaultKey, credentialAad(id, 'secret'), blobB64);
   if (typeof value['password'] !== 'string') throw new CryptoError('decrypt-failed');
   return {
     password: value['password'],
@@ -99,14 +100,45 @@ export function openSecret(
   };
 }
 
-function openJson(
+/** Longest folder name any client lets the user type. */
+export const MAX_FOLDER_NAME = 100;
+
+/**
+ * Folder names are sealed like credential fields under their own AAD (SPEC 3.6.1). The
+ * plaintext is a JSON object so later clients can add keys such as a colour.
+ */
+export function sealFolderName(
   sodium: Sodium,
   vaultKey: Uint8Array,
   id: string,
-  field: 'meta' | 'secret',
+  name: string,
+): string {
+  const plain = encodeUtf8(JSON.stringify({ name }));
+  try {
+    return toBase64(sodium, seal(sodium, vaultKey, plain, folderAad(id)));
+  } finally {
+    sodium.memzero(plain);
+  }
+}
+
+export function openFolderName(
+  sodium: Sodium,
+  vaultKey: Uint8Array,
+  id: string,
+  blobB64: string,
+): string {
+  const value = openJson(sodium, vaultKey, folderAad(id), blobB64);
+  if (typeof value['name'] !== 'string') throw new CryptoError('decrypt-failed');
+  return value['name'];
+}
+
+function openJson(
+  sodium: Sodium,
+  vaultKey: Uint8Array,
+  aad: string,
   blobB64: string,
 ): Record<string, unknown> {
-  const plain = open(sodium, vaultKey, fromBase64(sodium, blobB64), credentialAad(id, field));
+  const plain = open(sodium, vaultKey, fromBase64(sodium, blobB64), aad);
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(plain));
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {

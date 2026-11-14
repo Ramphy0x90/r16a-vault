@@ -9,6 +9,7 @@ pub struct CredentialRow {
     pub id: Uuid,
     pub meta_ct: Vec<u8>,
     pub secret_ct: Vec<u8>,
+    pub folder_id: Option<Uuid>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -16,7 +17,7 @@ pub struct CredentialRow {
 pub async fn list(db: impl PgExecutor<'_>, user_id: Uuid) -> sqlx::Result<Vec<CredentialRow>> {
     sqlx::query_as!(
         CredentialRow,
-        "select id, meta_ct, secret_ct, created_at, updated_at from credentials
+        "select id, meta_ct, secret_ct, folder_id, created_at, updated_at from credentials
          where user_id = $1 order by created_at, id",
         user_id
     )
@@ -50,16 +51,37 @@ pub async fn insert(
     user_id: Uuid,
     meta: &[u8],
     secret: &[u8],
+    folder_id: Option<Uuid>,
 ) -> sqlx::Result<Option<CredentialRow>> {
     sqlx::query_as!(
         CredentialRow,
-        "insert into credentials (id, user_id, meta_ct, secret_ct) values ($1, $2, $3, $4)
+        "insert into credentials (id, user_id, meta_ct, secret_ct, folder_id) values ($1, $2, $3, $4, $5)
          on conflict (user_id, id) do nothing
-         returning id, meta_ct, secret_ct, created_at, updated_at",
+         returning id, meta_ct, secret_ct, folder_id, created_at, updated_at",
         id,
         user_id,
         meta,
-        secret
+        secret,
+        folder_id
+    )
+    .fetch_optional(db)
+    .await
+}
+
+/// Returns None when this user has no credential with that id.
+pub async fn set_folder(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    user_id: Uuid,
+    folder_id: Option<Uuid>,
+) -> sqlx::Result<Option<CredentialRow>> {
+    sqlx::query_as!(
+        CredentialRow,
+        "update credentials set folder_id = $3, updated_at = now() where id = $1 and user_id = $2
+         returning id, meta_ct, secret_ct, folder_id, created_at, updated_at",
+        id,
+        user_id,
+        folder_id
     )
     .fetch_optional(db)
     .await

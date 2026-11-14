@@ -96,6 +96,26 @@ type CopyTarget = 'username' | 'password' | 'code';
           />
         </div>
       }
+      @if (folders().length) {
+        <div class="field-row">
+          <label class="label-cell" for="cred-move">Folder</label>
+          <select
+            #folderSelect
+            id="cred-move"
+            class="input folder-select"
+            [disabled]="moving()"
+            (change)="move(folderSelect)"
+          >
+            <option value="" [selected]="!folderId()">No folder</option>
+            @for (f of folders(); track f.id) {
+              <option [value]="f.id" [selected]="f.id === folderId()">
+                {{ f.name ?? 'Unreadable folder' }}
+              </option>
+            }
+          </select>
+          <div class="actions"></div>
+        </div>
+      }
       @if (meta().url; as url) {
         <div class="field-row">
           <span class="label-cell">Website</span>
@@ -192,6 +212,9 @@ type CopyTarget = 'username' | 'password' | 'code';
       min-width: 0;
       overflow-wrap: anywhere;
     }
+    .folder-select {
+      max-width: 280px;
+    }
     .url {
       font-size: 13px;
       color: var(--color-text-muted);
@@ -230,7 +253,11 @@ export class CredentialDetails {
 
   readonly credentialId = input.required<string>();
   readonly meta = input.required<CredentialMeta>();
+  readonly folderId = input<string | null>(null);
   readonly deleted = output<void>();
+
+  protected readonly folders = this.store.folders;
+  protected readonly moving = signal(false);
 
   protected readonly password = signal<string | null>(null);
   protected readonly totp = signal<TotpConfig | null>(null);
@@ -345,6 +372,26 @@ export class CredentialDetails {
     this.ticker = null;
     this.totpTimer = null;
     this.totp.set(null);
+  }
+
+  protected async move(select: HTMLSelectElement): Promise<void> {
+    const target = select.value || null;
+    const name = this.folders().find((f) => f.id === target)?.name;
+    this.moving.set(true);
+    this.error.set('');
+    try {
+      await this.store.move(this.credentialId(), target);
+      this.toast.show(
+        target ? `Moved to ${name ?? 'the folder'}.` : 'Moved out of its folder.',
+        'success',
+      );
+    } catch (e) {
+      // The binding did not change, so the select would keep showing the refused choice.
+      select.value = this.folderId() ?? '';
+      this.error.set(messageFor(e));
+    } finally {
+      this.moving.set(false);
+    }
   }
 
   protected async remove(): Promise<void> {

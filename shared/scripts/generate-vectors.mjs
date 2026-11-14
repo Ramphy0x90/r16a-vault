@@ -24,6 +24,7 @@ const MEMLIMIT = 64 * 1024 * 1024;
 const VERSION = 0x01;
 const VK_AAD = 'r16a-vault:vk:v1';
 const credAad = (id, field) => `r16a-vault:cred:v1:${id}:${field}`;
+const folderAad = (id) => `r16a-vault:folder:v1:${id}:name`;
 
 function deriveMaster(password, salt) {
   return sodium.crypto_pwhash(
@@ -102,6 +103,11 @@ const secretNonce = pattern(24, 90);
 const metaBlob = seal(vaultKey, utf8(metaJson), credAad(credentialId, 'meta'), metaNonce);
 const secretBlob = seal(vaultKey, utf8(secretJson), credAad(credentialId, 'secret'), secretNonce);
 
+const folderId = '0192f6c8-7d3e-4b1a-8c62-5e0f2a9d4b31';
+const folderJson = JSON.stringify({ name: 'Trabajo 💼' });
+const folderNonce = pattern(24, 110);
+const folderBlob = seal(vaultKey, utf8(folderJson), folderAad(folderId), folderNonce);
+
 const wrongVersion = metaBlob.slice();
 wrongVersion[0] = 0x02;
 const negative = [
@@ -109,6 +115,9 @@ const negative = [
   { name: 'meta-blob-under-other-row', blobHex: hex(metaBlob), aad: credAad('00000000-0000-4000-8000-000000000000', 'meta') },
   { name: 'wrong-version-byte', blobHex: hex(wrongVersion), aad: credAad(credentialId, 'meta') },
   { name: 'truncated', blobHex: hex(metaBlob.subarray(0, 40)), aad: credAad(credentialId, 'meta') },
+  { name: 'folder-blob-as-credential-meta', blobHex: hex(folderBlob), aad: credAad(folderId, 'meta') },
+  { name: 'meta-blob-as-folder-name', blobHex: hex(metaBlob), aad: folderAad(credentialId) },
+  { name: 'folder-blob-under-other-folder', blobHex: hex(folderBlob), aad: folderAad(credentialId) },
   { name: 'flipped-tag-bit', blobHex: hex(Uint8Array.from(metaBlob, (b, i) => (i === metaBlob.length - 1 ? b ^ 1 : b))), aad: credAad(credentialId, 'meta') },
 ];
 for (const n of negative) {
@@ -120,6 +129,7 @@ for (const n of negative) {
   }
   if (opened) throw new Error(`negative case ${n.name} unexpectedly opened`);
 }
+if (new TextDecoder().decode(open(vaultKey, folderBlob, folderAad(folderId))) !== folderJson) throw new Error('folder roundtrip failed');
 if (new TextDecoder().decode(open(vaultKey, metaBlob, credAad(credentialId, 'meta'))) !== metaJson) throw new Error('roundtrip failed');
 
 // TOTP per RFC 6238 with a plain HMAC implementation, independent of any OTP library.
@@ -194,6 +204,7 @@ const vectors = {
     tagBytes: 16,
     vaultKeyAad: VK_AAD,
     credentialAadTemplate: 'r16a-vault:cred:v1:{credentialId}:{field}',
+    folderAadTemplate: 'r16a-vault:folder:v1:{folderId}:name',
     authContext: 'r16aauth',
     authSubkeyId: 1,
     wrapContext: 'r16awrap',
@@ -208,6 +219,7 @@ const vectors = {
     meta: { plaintext: metaJson, aad: credAad(credentialId, 'meta'), nonceHex: hex(metaNonce), blobHex: hex(metaBlob) },
     secret: { plaintext: secretJson, aad: credAad(credentialId, 'secret'), nonceHex: hex(secretNonce), blobHex: hex(secretBlob) },
   },
+  folder: { vaultKeyHex: hex(vaultKey), folderId, plaintext: folderJson, aad: folderAad(folderId), nonceHex: hex(folderNonce), blobHex: hex(folderBlob) },
   negative: { vaultKeyHex: hex(vaultKey), cases: negative },
   totp: totpCases,
 };

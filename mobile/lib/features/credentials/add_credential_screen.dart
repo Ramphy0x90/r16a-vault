@@ -14,9 +14,12 @@ import 'url.dart';
 import '../../core/ui/tabler_icon.dart';
 
 class AddCredentialScreen extends ConsumerStatefulWidget {
-  const AddCredentialScreen({super.key, this.initialPassword});
+  const AddCredentialScreen({super.key, this.initialPassword, this.folderId});
 
   final String? initialPassword;
+
+  /// The folder the user came from, which the new credential goes into unless they pick another.
+  final String? folderId;
 
   @override
   ConsumerState<AddCredentialScreen> createState() => _AddCredentialScreenState();
@@ -29,6 +32,7 @@ class _AddCredentialScreenState extends ConsumerState<AddCredentialScreen> {
   final _username = TextEditingController();
   late final _password = TextEditingController(text: widget.initialPassword ?? '');
   final _mfa = TextEditingController();
+  late String? _folderId = widget.folderId;
   bool _generating = false;
   bool _busy = false;
   String? _error;
@@ -57,6 +61,7 @@ class _AddCredentialScreenState extends ConsumerState<AddCredentialScreen> {
             username: _username.text.trim(),
             password: _password.text,
             mfaSecret: mfa.isEmpty ? null : canonicalTotpSecret(mfa),
+            folderId: _folderId,
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${_name.text.trim()} was saved.')));
@@ -82,6 +87,7 @@ class _AddCredentialScreenState extends ConsumerState<AddCredentialScreen> {
   Widget build(BuildContext context) {
     final gen = ref.watch(addGeneratorProvider);
     final preview = parseTotp(_mfa.text);
+    final folders = ref.watch(folderListProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Add credential')),
       body: SafeArea(
@@ -96,6 +102,22 @@ class _AddCredentialScreenState extends ConsumerState<AddCredentialScreen> {
                 decoration: const InputDecoration(labelText: 'Name'),
                 validator: (v) => (v ?? '').trim().isEmpty ? 'Give this credential a name.' : null,
               ),
+              if (folders.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  initialValue: folders.any((f) => f.id == _folderId) ? _folderId : null,
+                  decoration: const InputDecoration(labelText: 'Folder'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('No folder')),
+                    for (final f in folders)
+                      DropdownMenuItem(
+                        value: f.id,
+                        child: Text(f.name ?? 'Unreadable folder', overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _folderId = v),
+                ),
+              ],
               const SizedBox(height: 12),
               TextFormField(
                 controller: _url,

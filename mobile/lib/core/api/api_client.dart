@@ -156,8 +156,30 @@ class ApiClient {
     }
   }
 
-  Future<CredentialRow> createCredential(String id, String meta, String secret) =>
-      _json(dio.post('/credentials', data: {'id': id, 'meta': meta, 'secret': secret})).then(CredentialRow.fromJson);
+  Future<CredentialRow> createCredential(String id, String meta, String secret, {String? folderId}) => _json(
+    dio.post('/credentials', data: {'id': id, 'meta': meta, 'secret': secret, 'folderId': ?folderId}),
+  ).then(CredentialRow.fromJson);
+
+  Future<CredentialRow> moveCredential(String id, String? folderId) => _json(
+    dio.put('/credentials/${Uri.encodeComponent(id)}/folder', data: {'folderId': folderId}),
+  ).then(CredentialRow.fromJson);
+
+  Future<List<FolderRow>> listFolders() async {
+    try {
+      final res = await dio.get<List<dynamic>>('/folders');
+      return [for (final row in res.data ?? const []) FolderRow.fromJson(row as Map<String, dynamic>)];
+    } catch (e) {
+      throw ApiError.from(e);
+    }
+  }
+
+  Future<FolderRow> createFolder(String id, String name) =>
+      _json(dio.post('/folders', data: {'id': id, 'name': name})).then(FolderRow.fromJson);
+
+  Future<FolderRow> renameFolder(String id, String name) =>
+      _json(dio.put('/folders/${Uri.encodeComponent(id)}', data: {'name': name})).then(FolderRow.fromJson);
+
+  Future<void> deleteFolder(String id) => _json(dio.delete('/folders/${Uri.encodeComponent(id)}'));
 
   Future<void> deleteCredential(String id) => _json(dio.delete('/credentials/${Uri.encodeComponent(id)}'));
 }

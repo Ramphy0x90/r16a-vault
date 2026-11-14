@@ -40,6 +40,16 @@ export interface CredentialDto {
   readonly id: string;
   readonly meta: string;
   readonly secret: string;
+  /** Null when the credential is in no folder. */
+  readonly folderId: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface FolderDto {
+  readonly id: string;
+  /** Sealed name blob, base64. */
+  readonly name: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

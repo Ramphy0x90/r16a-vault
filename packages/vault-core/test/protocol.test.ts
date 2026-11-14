@@ -8,6 +8,7 @@ import {
   assertAcceptableKdf,
   credentialAad,
   encodeUtf8,
+  folderAad,
   open,
   passwordBytes,
   sealWithNonce,
@@ -93,6 +94,21 @@ describe('crypto protocol against shared vectors', () => {
       expect(new TextDecoder().decode(plain)).toBe(f.plaintext);
     });
   }
+
+  it('seals and opens a folder name blob', () => {
+    const f = vectors.folder;
+    expect(folderAad(f.folderId)).toBe(f.aad);
+    const blob = sealWithNonce(
+      sodium,
+      unhex(f.vaultKeyHex),
+      utf8(f.plaintext),
+      f.aad,
+      unhex(f.nonceHex),
+    );
+    expect(hex(blob)).toBe(f.blobHex);
+    const plain = open(sodium, unhex(f.vaultKeyHex), unhex(f.blobHex), f.aad);
+    expect(new TextDecoder().decode(plain)).toBe(f.plaintext);
+  });
 
   for (const n of vectors.negative.cases) {
     it(`rejects ${n.name}`, () => {

@@ -8,6 +8,7 @@ pub mod config;
 pub mod credentials;
 pub mod crypto;
 pub mod error;
+pub mod folders;
 pub mod http;
 pub mod oidc;
 pub mod openapi;

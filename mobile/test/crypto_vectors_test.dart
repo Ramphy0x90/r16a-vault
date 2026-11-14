@@ -88,6 +88,21 @@ void main() {
     });
   }
 
+  test('seals and opens a folder name blob', () {
+    final f = vectors['folder'] as Map<String, dynamic>;
+    expect(folderAad(f['folderId'] as String), f['aad']);
+    final key = SecureKey.fromList(sodium, unhex(f['vaultKeyHex'] as String));
+    final blob = sealWithNonce(
+      sodium,
+      key,
+      Uint8List.fromList(utf8.encode(f['plaintext'] as String)),
+      f['aad'] as String,
+      unhex(f['nonceHex'] as String),
+    );
+    expect(hex(blob), f['blobHex']);
+    expect(utf8.decode(open(sodium, key, blob, f['aad'] as String)), f['plaintext']);
+  });
+
   final negative = vectors['negative'] as Map<String, dynamic>;
   for (final n in (negative['cases'] as List).cast<Map<String, dynamic>>()) {
     test('rejects ${n['name']}', () {

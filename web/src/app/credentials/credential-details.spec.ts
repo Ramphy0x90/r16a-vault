@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
 import { parseTotp, totpCode } from '@zaltys/vault-core';
@@ -14,6 +14,8 @@ describe('CredentialDetails', () => {
   let fixture: ComponentFixture<CredentialDetails>;
   let openSecret: ReturnType<typeof vi.fn>;
   let copy: ReturnType<typeof vi.fn>;
+  let move: ReturnType<typeof vi.fn>;
+  const folders = signal([{ id: 'f1', name: 'Work', count: 0 }]);
   let vault: VaultSessionStore;
 
   const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
@@ -35,11 +37,12 @@ describe('CredentialDetails', () => {
     });
     openSecret = vi.fn().mockResolvedValue(SECRET);
     copy = vi.fn().mockResolvedValue(true);
+    move = vi.fn().mockResolvedValue(undefined);
     await TestBed.configureTestingModule({
       imports: [CredentialDetails],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: CredentialsStore, useValue: { openSecret, remove: vi.fn() } },
+        { provide: CredentialsStore, useValue: { openSecret, remove: vi.fn(), move, folders } },
         { provide: ClipboardService, useValue: { copy } },
       ],
     }).compileComponents();
@@ -118,5 +121,15 @@ describe('CredentialDetails', () => {
     if (!config) throw new Error('fixture secret must parse');
     expect(copy).toHaveBeenCalledWith(totpCode(config, 59_000), 'Code');
     expect(el().textContent).not.toMatch(/\d{3} \d{3}/);
+  });
+
+  it('moves the credential to the folder picked', async () => {
+    const select = el().querySelector<HTMLSelectElement>('#cred-move');
+    if (!select) throw new Error('no folder select');
+    expect(select.value).toBe('');
+    select.value = 'f1';
+    select.dispatchEvent(new Event('change'));
+    await settle();
+    expect(move).toHaveBeenCalledWith('0192f6c8-4b2a-4e7d-9a51-3c9e1d7b2a10', 'f1');
   });
 });

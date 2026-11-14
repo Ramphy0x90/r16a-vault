@@ -8,6 +8,7 @@ import type {
   AuthConfig,
   SessionDto,
   CredentialDto,
+  FolderDto,
   LoginResponse,
   MeResponse,
   PreloginResponse,
@@ -104,8 +105,39 @@ export class ApiService {
     return this.call(this.http.get<CredentialDto[]>(`${BASE}/credentials`));
   }
 
-  createCredential(body: { id: string; meta: string; secret: string }): Promise<CredentialDto> {
+  createCredential(body: {
+    id: string;
+    meta: string;
+    secret: string;
+    folderId: string | null;
+  }): Promise<CredentialDto> {
     return this.call(this.http.post<CredentialDto>(`${BASE}/credentials`, body));
+  }
+
+  moveCredential(id: string, folderId: string | null): Promise<CredentialDto> {
+    return this.call(
+      this.http.put<CredentialDto>(`${BASE}/credentials/${encodeURIComponent(id)}/folder`, {
+        folderId,
+      }),
+    );
+  }
+
+  listFolders(): Promise<FolderDto[]> {
+    return this.call(this.http.get<FolderDto[]>(`${BASE}/folders`));
+  }
+
+  createFolder(body: { id: string; name: string }): Promise<FolderDto> {
+    return this.call(this.http.post<FolderDto>(`${BASE}/folders`, body));
+  }
+
+  renameFolder(id: string, name: string): Promise<FolderDto> {
+    return this.call(
+      this.http.put<FolderDto>(`${BASE}/folders/${encodeURIComponent(id)}`, { name }),
+    );
+  }
+
+  deleteFolder(id: string): Promise<unknown> {
+    return this.call(this.http.delete(`${BASE}/folders/${encodeURIComponent(id)}`));
   }
 
   deleteCredential(id: string): Promise<unknown> {

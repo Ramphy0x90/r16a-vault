@@ -55,7 +55,7 @@ This document is the source of truth for the build. Section 11 lists every place
 ### 2.4 Accepted residual risks (documented in README)
 
 - **No rollback or deletion protection.** The server can replay an older ciphertext of the *same* row or drop rows. Fixing this needs a signed vault manifest. Out of scope.
-- **Metadata leakage.** The server sees the number of credentials, approximate blob sizes (so roughly the length of names and passwords), timestamps, IPs and user agents.
+- **Metadata leakage.** The server sees the number of credentials and folders, which credentials share a folder (never the folder's name), approximate blob sizes (so roughly the length of names and passwords), timestamps, IPs and user agents.
 - **Memory hygiene.** JavaScript and Dart strings are immutable and garbage collected, so plaintext strings cannot be reliably zeroed. We zero every `Uint8Array` / `Uint8List` / libsodium `SecureKey` we own, drop references quickly, and keep secret blobs encrypted until needed. This is best effort, not a guarantee.
 - **Username enumeration via registration.** `POST /auth/register` must say "username taken". This is rate limited. Admins can disable open registration (`R16A_REGISTRATION_ENABLED=false`).
 - **Prelogin KDF params.** Unknown users get default params. If an operator later raises defaults, accounts with old params become distinguishable from unknown ones. Acceptable.
@@ -127,8 +127,9 @@ blob = version (1 B, 0x01) || nonce (24 B) || ciphertext || tag (16 B)
 | Wrapped vault key | `r16a-vault:vk:v1` |
 | Credential meta | `r16a-vault:cred:v1:{credentialId}:meta` |
 | Credential secret | `r16a-vault:cred:v1:{credentialId}:secret` |
+| Folder name | `r16a-vault:folder:v1:{folderId}:name` |
 
-`{credentialId}` is the lowercase hyphenated UUID string. The client generates it as UUIDv4 using the CSPRNG before encrypting. This binds every ciphertext to its row and field, so a server swapping `meta_ct` and `secret_ct`, or moving a blob to another row, is detected as a decryption failure. The client shows "This entry could not be decrypted" for such rows and never crashes the list.
+`{credentialId}` and `{folderId}` are lowercase hyphenated UUID strings. The client generates it as UUIDv4 using the CSPRNG before encrypting. This binds every ciphertext to its row and field, so a server swapping `meta_ct` and `secret_ct`, or moving a blob to another row, is detected as a decryption failure. The client shows "This entry could not be decrypted" for such rows and never crashes the list.
 
 ### 3.6 Credential plaintext
 
@@ -145,6 +146,16 @@ Both blobs are compact JSON, UTF-8, with these exact keys. Unknown keys are igno
 
 `mfaSecret` stores either a bare base32 secret (normalised to uppercase without spaces or `=` padding) or a full `otpauth://totp/...` URI when the user pastes one, so that `algorithm`, `digits` and `period` survive. This is the future hook for QR import.
 
+### 3.6.1 Folder plaintext
+
+A folder groups credentials one level deep. Its name blob is compact JSON sealed with `vault_key` under the folder AAD, with a fresh nonce on every rename. Unknown keys are ignored on read, which leaves room for a colour or icon later.
+
+```jsonc
+{ "name": "string (1..100)" }
+```
+
+Which folder a credential belongs to is not inside the credential blobs. It is the plaintext `folder_id` column (decision 031), so moving a credential never re-seals it, and an older client that does not know folders cannot drop the link. A credential whose folder the client does not know is listed at the top level.
+
 ### 3.7 Change master password
 
 Client: prelogin, derive current `auth_key`, then pick a new random salt, derive `new_master_key`, `new_auth_key`, `new_wrap_key`, and re-wrap the **same** `vault_key`. Credentials are not re-encrypted. The server verifies `currentAuthKey`, swaps hash, salt, params and wrapped key in one transaction, and deletes every other session of the user.
@@ -156,8 +167,8 @@ Contents, each with hex inputs and hex outputs.
 1. Argon2id13 `master_key` for an ASCII password and a non-ASCII password given in **both** composed (NFC) and decomposed (NFD) forms, which must yield the same `master_key` after client normalisation (A2). Both clients assert this.
 2. `auth_key` and `wrap_key` from a fixed `master_key`.
 3. Wrapped vault key with a fixed `wrap_key`, `vault_key` and nonce.
-4. Meta and secret blobs for a fixed credential id, `vault_key`, nonce and JSON plaintext.
-5. Negative cases that must fail to open (swapped AAD, wrong version byte, truncated blob).
+4. Meta and secret blobs for a fixed credential id, `vault_key`, nonce and JSON plaintext, and a folder name blob for a fixed folder id.
+5. Negative cases that must fail to open (swapped AAD, a folder blob presented as credential meta and the reverse, wrong version byte, truncated blob).
 6. TOTP codes. RFC 6238 Appendix B vectors for SHA1, SHA256 and SHA512, plus a base32 normalisation case (lowercase with spaces) and an `otpauth://` URI case with 8 digits and 60 s period.
 
 Generation. A Node script (`shared/scripts/generate-vectors.mjs`) using `libsodium-wrappers-sumo` produces vectors 1 to 5. To avoid the web suite only agreeing with itself, the Argon2id, KDF and AEAD values are recomputed with independent RustCrypto implementations by `shared/tools/vector-verify`. TOTP vectors come from the RFC text. The Angular and Flutter suites both assert against this file.
@@ -273,13 +284,20 @@ Base path `/api/v1`. JSON bodies use camelCase. Binary fields are standard base6
 | GET | `/me/sessions` | full session | none | 200 `[{id, current, state, userAgent, client, createdAt, lastSeenAt}]` |
 | DELETE | `/me/sessions/{id}` | full session | none | 204, 400 for the current session (use logout), 404 for unknown or foreign ids |
 | DELETE | `/me` | full session | `{authKey}` | 204, cookie cleared |
-| GET | `/credentials` | full session | none | 200 `[{id, meta, secret, createdAt, updatedAt}]` ordered by `createdAt` |
-| POST | `/credentials` | full session | `{id, meta, secret}` | 201 same shape |
+| GET | `/credentials` | full session | none | 200 `[{id, meta, secret, folderId, createdAt, updatedAt}]` ordered by `createdAt` |
+| POST | `/credentials` | full session | `{id, meta, secret, folderId?}` | 201 same shape, 404 for an unknown or foreign folder |
+| PUT | `/credentials/{id}/folder` | full session | `{folderId}` (null takes it out of its folder) | 200 credential, 404 for an unknown or foreign credential or folder |
 | DELETE | `/credentials/{id}` | full session | none | 204, or 404 if not found **or not owned** |
+| GET | `/folders` | full session | none | 200 `[{id, name, createdAt, updatedAt}]` ordered by `createdAt` |
+| POST | `/folders` | full session | `{id, name}` | 201 same shape |
+| PUT | `/folders/{id}` | full session | `{name}` | 200 folder, 404 if not found or not owned |
+| DELETE | `/folders/{id}` | full session | none | 204, its credentials move to no folder, 404 if not found or not owned |
 
 `LoginResponse = {user: {id, username}, kdf, salt, wrappedVaultKey, token?}`, where `token` is present only for the bearer clients `mobile` and `extension`.
 
 Credential rules. `id` must be a valid UUID. Blobs must decode, be 41 to 8192 bytes, and start with 0x01. A duplicate `id` returns 409. Every query includes `WHERE user_id = $session_user`. Maximum 5000 credentials per user (413) to bound storage abuse.
+
+Folder rules. The client generates the `id` as for credentials. `name` is a sealed blob of 41 to 2048 bytes starting with 0x01. A duplicate `id` returns 409. Maximum 500 folders per user (413 `folder-limit`). Folders do not nest. `folderId` on a credential is absent or null for no folder, and a foreign folder id returns 404 like a missing one.
 
 Operational endpoints on the main port, outside `/api`. `GET /healthz` (process alive) and `GET /readyz` (DB `SELECT 1` within 2 s). `/metrics` on a separate port is optional and will only be built if time remains.
 
@@ -289,7 +307,7 @@ OpenAPI. Generated with `utoipa` 6 from the Rust handlers and DTOs, served at `/
 
 ## 6. Data model (PostgreSQL 13 or later)
 
-Migrations are embedded with `sqlx::migrate!`. Primary keys use the built in `gen_random_uuid()` except credentials, where the client supplies the id. It runs on PostgreSQL 13 and later, so the schema also fits an existing shared server. `uuidv7()` was dropped because it needs PostgreSQL 18.
+Migrations are embedded with `sqlx::migrate!`. Primary keys use the built in `gen_random_uuid()` except credentials and folders, where the client supplies the id. It runs on PostgreSQL 13 and later, so the schema also fits an existing shared server. `uuidv7()` was dropped because it needs PostgreSQL 18.
 
 ```sql
 create table users (
@@ -326,10 +344,22 @@ create table credentials (
   user_id     uuid not null references users(id) on delete cascade,
   meta_ct     bytea not null check (octet_length(meta_ct) between 41 and 8192),
   secret_ct   bytea not null check (octet_length(secret_ct) between 41 and 8192),
+  folder_id   uuid,                   -- migration 0005, null means no folder
   created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id),          -- migration 0003
+  foreign key (user_id, folder_id) references folders (user_id, id)  -- cleared by the server before a folder is deleted
 );
-create index on credentials (user_id);
+
+-- migration 0005
+create table folders (
+  id          uuid not null,          -- generated by the client, unique per owner
+  user_id     uuid not null references users(id) on delete cascade,
+  name_ct     bytea not null check (octet_length(name_ct) between 41 and 2048),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (user_id, id)
+);
 
 -- added, see section 11
 create table login_throttle (
@@ -396,6 +426,7 @@ backend/
     auth/              handlers, service, repository (prelogin, register, login, unlock, logout)
     sessions/          token issue, lookup, sliding refresh, cleanup task
     credentials/       handlers, service, repository
+    folders/           handlers, service, repository
     account/           /me, change password, delete
     oidc/              P2
     crypto/            server-side helpers (auth hash, prelogin HMAC, token hashing), no vault crypto
@@ -429,7 +460,7 @@ web/src/app/
   core/          api client, interceptors (CSRF header, 401 handling), guards, VaultCryptoService,
                  crypto.worker.ts, VaultSessionStore, ClipboardService, ThemeService, AutoLockService
   auth/          login, register, unlock (container + presentational components)
-  credentials/   list page, credential row, reveal field, TOTP display, add dialog, delete confirm
+  credentials/   list page, credential and folder rows, reveal field, TOTP display, add and folder dialogs, delete confirm
   generator/     generator page, GeneratorService, EFF wordlist asset
   settings/      theme, auto-lock, change password, sign out everywhere, delete account
   shared/        buttons, inputs, dialog, toast, icons, countdown ring
@@ -486,7 +517,7 @@ mobile/lib/
   core/         api (dio + bearer interceptor + 401 handler), crypto (VaultCrypto using sodium_libs),
                 vault session notifier, auto-lock (AppLifecycleListener), router, theme (HSLColor tokens), clipboard
   auth/         login, register, unlock
-  credentials/  list, tile, reveal, TOTP, add sheet, delete confirm
+  credentials/  list (top level and per folder), tiles, folder dialogs, reveal, TOTP, add sheet, delete confirm
   generator/    page and service (shared EFF wordlist asset)
   settings/     theme, auto-lock, change password, sign out everywhere, delete account
 ```
@@ -562,7 +593,8 @@ HSL triplets in CSS custom properties. Scales 50 to 950 for brand (h 160, s 84%)
 
 As in the brief section 9.2, specifically:
 
-- Credentials list with initial-letter avatar (colour derived from a hash of the name, picked from a contrast-checked set), name, URL host, username. Client-side search over decrypted meta. Empty state with "Add credential".
+- Credentials list with initial-letter avatar (colour derived from a hash of the name, picked from a contrast-checked set), name, URL host, username. Client-side search over decrypted meta. Empty state with "Add folder" and "Add credential".
+- Folders, one level deep. The top level lists folders first, each with its credential count, then credentials in no folder, with "Add folder" and "Add credential". Inside a folder only "Add credential" is offered, plus rename and delete, and a new credential goes into the open folder unless another is picked. A credential's details move it to any folder or to none. Deleting a folder says how many credentials move back to the main list. A search looks through every credential regardless of folder. Web keeps the open folder in the `folder` query parameter, mobile in the `/vault/folder/:id` route, so back leaves the folder.
 - Reveal toggle with `aria-pressed` and an accessible label, auto-hide after 30 s.
 - Copy for username, password and TOTP. A toast says "Copied. Clipboard clears in 30 seconds."
 - TOTP grouped `123 456` with a circular countdown. With `prefers-reduced-motion` the ring steps once per second instead of animating smoothly.

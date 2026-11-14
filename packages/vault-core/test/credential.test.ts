@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { CryptoError, KEY_BYTES } from '../src/protocol';
-import { openMeta, openSecret, sealCredential } from '../src/credential';
+import {
+  openFolderName,
+  openMeta,
+  openSecret,
+  sealCredential,
+  sealFolderName,
+} from '../src/credential';
 import { loadSodium, type Sodium } from '../src/sodium';
 
 describe('credential codec', () => {
@@ -42,5 +48,23 @@ describe('credential codec', () => {
     );
     expect(() => openSecret(sodium, key, id, sealed.meta)).toThrow(CryptoError);
     expect(() => openMeta(sodium, key, crypto.randomUUID(), sealed.meta)).toThrow(CryptoError);
+  });
+
+  it('round trips a folder name and refuses it anywhere else', () => {
+    const blob = sealFolderName(sodium, key, id, 'Trabajo 💼');
+    expect(openFolderName(sodium, key, id, blob)).toBe('Trabajo 💼');
+    expect(() => openFolderName(sodium, key, crypto.randomUUID(), blob)).toThrow(CryptoError);
+    expect(() => openMeta(sodium, key, id, blob)).toThrow(CryptoError);
+  });
+
+  it('refuses a credential blob presented as a folder name', () => {
+    const sealed = sealCredential(
+      sodium,
+      key,
+      id,
+      { name: 'n', url: null, username: 'u' },
+      { password: 'p', mfaSecret: null },
+    );
+    expect(() => openFolderName(sodium, key, id, sealed.meta)).toThrow(CryptoError);
   });
 });

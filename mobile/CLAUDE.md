@@ -15,8 +15,8 @@ The Zaltys mobile client for Android and iOS. Flutter 3.44.6 with Dart 3.12, pac
 ## Providers and routing
 
 - `vaultProvider` holds lock state and the key, `sessionServiceProvider` runs login, register, unlock, SSO and logout, and `apiClientProvider` wraps dio. The client adds the bearer token and `X-R16a-Request`, does not follow redirects, and fires `sessionExpiredProvider` on a 401 `unauthenticated`.
-- `credentialsProvider`, `credentialQueryProvider` and `visibleCredentialsProvider` drive the list and search. `generatorProvider` and `wordlistProvider` drive the generator.
-- `routerProvider` (`core/router.dart`) is go_router with a redirect on `vaultProvider.status`. Routes are `/login`, `/register`, `/unlock`, and a shell with `/vault` (plus `/vault/add`), `/generator` and `/settings`.
+- `credentialsProvider`, `foldersProvider`, `credentialQueryProvider`, `folderListProvider` (folders with counts) and `vaultViewProvider(folderId)` drive the list, folders and search. `generatorProvider` and `wordlistProvider` drive the generator.
+- `routerProvider` (`core/router.dart`) is go_router with a redirect on `vaultProvider.status`. Routes are `/login`, `/register`, `/unlock`, and a shell with `/vault` (plus `/vault/add`, `/vault/folder/:id` and `/vault/folder/:id/add`), `/generator` and `/settings`.
 
 ## Auto-lock
 

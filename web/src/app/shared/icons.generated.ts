@@ -23,6 +23,7 @@ export const ICONS = {
     ['path', { d: 'M5 12l6 -6' }],
   ],
   check: [['path', { d: 'M5 12l5 5l10 -10' }]],
+  'chevron-right': [['path', { d: 'M9 6l6 6l-6 6' }]],
   'circle-check': [
     ['path', { d: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0' }],
     ['path', { d: 'M9 12l2 2l4 -4' }],
@@ -68,6 +69,12 @@ export const ICONS = {
     ],
     ['path', { d: 'M3 3l18 18' }],
   ],
+  folder: [
+    [
+      'path',
+      { d: 'M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2' },
+    ],
+  ],
   key: [
     [
       'path',
@@ -98,6 +105,10 @@ export const ICONS = {
     ['path', { d: 'M4 12l16 0' }],
     ['path', { d: 'M4 18l16 0' }],
   ],
+  pencil: [
+    ['path', { d: 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4' }],
+    ['path', { d: 'M13.5 6.5l4 4' }],
+  ],
   refresh: [
     ['path', { d: 'M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4' }],
     ['path', { d: 'M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4' }],
@@ -114,6 +125,13 @@ export const ICONS = {
       },
     ],
     ['path', { d: 'M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0' }],
+  ],
+  trash: [
+    ['path', { d: 'M4 7l16 0' }],
+    ['path', { d: 'M10 11l0 6' }],
+    ['path', { d: 'M14 11l0 6' }],
+    ['path', { d: 'M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12' }],
+    ['path', { d: 'M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3' }],
   ],
   wand: [
     ['path', { d: 'M6 21l15 -15l-3 -3l-15 15l3 3' }],

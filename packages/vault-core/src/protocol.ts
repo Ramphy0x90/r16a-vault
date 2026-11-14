@@ -19,6 +19,7 @@ const MIN_BLOB = 1 + NONCE_BYTES + 16;
 export const VAULT_KEY_AAD = 'r16a-vault:vk:v1';
 export const credentialAad = (id: string, field: 'meta' | 'secret'): string =>
   `r16a-vault:cred:v1:${id.toLowerCase()}:${field}`;
+export const folderAad = (id: string): string => `r16a-vault:folder:v1:${id.toLowerCase()}:name`;
 
 export interface KdfParams {
   readonly alg: 'argon2id13';

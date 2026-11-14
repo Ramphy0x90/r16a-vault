@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, meta_ct, secret_ct, created_at, updated_at from credentials\n         where user_id = $1 order by created_at, id",
+  "query": "select id, name_ct, created_at, updated_at from folders\n         where user_id = $1 order by created_at, id",
   "describe": {
     "columns": [
       {
@@ -9,51 +9,40 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "meta_ct",
+        "name": "name_ct",
         "type_info": "Bytea",
         "origin": {
           "Table": {
-            "table": "credentials",
-            "name": "meta_ct"
+            "table": "folders",
+            "name": "name_ct"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "secret_ct",
-        "type_info": "Bytea",
-        "origin": {
-          "Table": {
-            "table": "credentials",
-            "name": "secret_ct"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "created_at"
           }
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "credentials",
+            "table": "folders",
             "name": "updated_at"
           }
         }
@@ -68,9 +57,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "c6bd8013b4626125025dcd474419ef1e78dc341db036b25a9b12569a0c98c0db"
+  "hash": "db18576f4acc5870453cd94a89ec0694a5ca0d82b8c8b30cc41fc610cdc7858b"
 }

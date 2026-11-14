@@ -19,7 +19,7 @@ Breaking any of these is a security bug. Details live in `docs/SPEC.md`.
 
 - The server never receives the master password, master key, wrap key or unwrapped vault key (SPEC 3, 3.3).
 - The vault key exists only in client memory and is never written to any storage (SPEC 2.1, 8.2, 9.2).
-- Every credential blob is XChaCha20-Poly1305 with the vault key, a fresh random 24 byte nonce, and AAD `r16a-vault:cred:v1:{id}:{meta|secret}` (SPEC 3.4, 3.5).
+- Every credential blob is XChaCha20-Poly1305 with the vault key, a fresh random 24 byte nonce, and AAD `r16a-vault:cred:v1:{id}:{meta|secret}` (SPEC 3.4, 3.5). Folder names are sealed the same way with AAD `r16a-vault:folder:v1:{id}:name` (SPEC 3.6.1).
 - `wrappedVaultKey` is returned only after an `authKey` proof, by login or `/auth/unlock`, never by `/me` (SPEC 4.5, D1).
 - Every credential query is scoped by the session's `user_id`. Foreign ids return 404, never 403 (SPEC 5, R7).
 - `packages/vault-core` (web and extension) and the Flutter client must both pass `shared/crypto-test-vectors.json`. A crypto change means new vectors and both implementations changed together (SPEC 3.8).

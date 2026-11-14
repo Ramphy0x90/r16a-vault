@@ -65,6 +65,18 @@ function validTotp(c: AbstractControl<string>): ValidationErrors | null {
           }
         </div>
 
+        @if (store.folders().length) {
+          <div class="field">
+            <label for="cred-folder">Folder</label>
+            <select id="cred-folder" class="input" formControlName="folder">
+              <option value="">No folder</option>
+              @for (f of store.folders(); track f.id) {
+                <option [value]="f.id">{{ f.name ?? 'Unreadable folder' }}</option>
+              }
+            </select>
+          </div>
+        }
+
         <div class="two">
           <div class="field">
             <label for="cred-url">Website <span class="label-hint">(optional)</span></label>
@@ -279,12 +291,14 @@ function validTotp(c: AbstractControl<string>): ValidationErrors | null {
   `,
 })
 export class AddCredentialDialog {
-  private readonly store = inject(CredentialsStore);
+  protected readonly store = inject(CredentialsStore);
   private readonly toast = inject(ToastService);
   protected readonly gen = inject(GeneratorStore);
 
   readonly open = input(false);
   readonly initialPassword = input<string | null>(null);
+  /** The folder being browsed, which a new credential goes into unless the user picks another. */
+  readonly folderId = input<string | null>(null);
   readonly closed = output<void>();
   readonly created = output<string>();
 
@@ -294,6 +308,7 @@ export class AddCredentialDialog {
     username: ['', [Validators.maxLength(512)]],
     password: ['', [Validators.required, Validators.maxLength(4096)]],
     mfaSecret: ['', [validTotp, Validators.maxLength(1024)]],
+    folder: [''],
   });
   private readonly mfa = toSignal(this.form.controls.mfaSecret.valueChanges, { initialValue: '' });
   /** Ticks while the dialog is open, so the preview code rolls over like the real one. */
@@ -312,6 +327,9 @@ export class AddCredentialDialog {
     effect(() => {
       const pw = this.initialPassword();
       if (this.open() && pw) this.form.controls.password.setValue(pw);
+    });
+    effect(() => {
+      if (this.open()) this.form.controls.folder.setValue(this.folderId() ?? '');
     });
     effect((onCleanup) => {
       if (!this.open()) return;
@@ -348,6 +366,7 @@ export class AddCredentialDialog {
         username: v.username.trim(),
         password: v.password,
         mfaSecret: v.mfaSecret.trim() ? canonicalTotpSecret(v.mfaSecret) : null,
+        folderId: v.folder || null,
       });
       this.toast.show(`${v.name.trim()} was saved.`, 'success');
       this.close();

@@ -8,7 +8,7 @@ use axum::{
 use uuid::Uuid;
 
 use super::{
-    dto::{CreateCredentialRequest, CredentialDto},
+    dto::{CreateCredentialRequest, CredentialDto, MoveCredentialRequest},
     service,
 };
 use crate::{error::AppError, http::json::ApiJson, sessions::FullSession, state::AppState};
@@ -23,7 +23,7 @@ pub async fn list(
 }
 
 #[utoipa::path(post, path = "/api/v1/credentials", tag = "credentials", request_body = CreateCredentialRequest,
-    responses((status = 201, body = CredentialDto), (status = 400), (status = 409), (status = 413)))]
+    responses((status = 201, body = CredentialDto), (status = 400), (status = 404), (status = 409), (status = 413)))]
 pub async fn create(
     State(state): State<AppState>,
     FullSession(s): FullSession,
@@ -33,6 +33,19 @@ pub async fn create(
         StatusCode::CREATED,
         Json(service::create(&state, s.user_id, &req).await?),
     ))
+}
+
+/// Files a credential in a folder or takes it out. The sealed blobs are not touched.
+#[utoipa::path(put, path = "/api/v1/credentials/{id}/folder", tag = "credentials", request_body = MoveCredentialRequest,
+    params(("id" = Uuid, Path)), responses((status = 200, body = CredentialDto), (status = 400), (status = 404)))]
+pub async fn move_to_folder(
+    State(state): State<AppState>,
+    FullSession(s): FullSession,
+    Path(id): Path<String>,
+    ApiJson(req): ApiJson<MoveCredentialRequest>,
+) -> Result<Json<CredentialDto>, AppError> {
+    let id = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
+    Ok(Json(service::move_to_folder(&state, s.user_id, id, &req).await?))
 }
 
 #[utoipa::path(delete, path = "/api/v1/credentials/{id}", tag = "credentials",

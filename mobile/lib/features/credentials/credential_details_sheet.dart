@@ -10,6 +10,7 @@ import '../../core/crypto/vault_crypto.dart';
 import '../../core/totp/totp.dart';
 import '../../core/vault/vault_controller.dart';
 import 'credentials_controller.dart';
+import 'folder_widgets.dart';
 import '../../core/ui/tabler_icon.dart';
 
 const revealDuration = Duration(seconds: 30);
@@ -133,6 +134,19 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _move(List<FolderEntry> folders, String? current) async {
+    final choice = await pickFolder(context, folders, current);
+    if (choice == null || choice.id == current || !mounted) return;
+    setState(() => _error = null);
+    try {
+      await ref.read(credentialsProvider.notifier).move(widget.id, choice.id);
+      final name = folders.where((f) => f.id == choice.id).firstOrNull?.name;
+      _toast(choice.id == null ? 'Moved out of its folder.' : 'Moved to ${name ?? 'the folder'}.');
+    } catch (e) {
+      if (mounted) setState(() => _error = messageFor(e));
+    }
+  }
+
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -166,6 +180,11 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
     });
     final meta = widget.meta;
     final totp = _totp;
+    final folders = ref.watch(folderListProvider);
+    final folderId = ref.watch(
+      credentialsProvider.select((s) => s.value?.where((e) => e.id == widget.id).firstOrNull?.folderId),
+    );
+    final folderName = folders.where((f) => f.id == folderId).firstOrNull?.name;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -191,6 +210,18 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
               ],
             ),
             if (meta.url != null) _Row(label: 'Website', value: meta.url!),
+            if (folders.isNotEmpty)
+              _Row(
+                label: 'Folder',
+                value: folderId == null ? 'No folder' : (folderName ?? 'Unreadable folder'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Move to folder',
+                    icon: const TIcon(tabler.Folder()),
+                    onPressed: () => _move(folders, folderId),
+                  ),
+                ],
+              ),
             _Row(
               label: 'Password',
               value: _password ?? '••••••••••••',
