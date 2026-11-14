@@ -129,10 +129,14 @@ export class LoginPage {
     const { username, password } = this.form.getRawValue();
     try {
       await this.session.login(username, password);
+      // Clearing the fields while errors are armed would flash required messages until navigation ends.
+      this.showErrors.set(false);
       this.form.reset();
       await this.router.navigateByUrl('/vault');
     } catch (e) {
       this.error.set(messageFor(e));
+      // The server error explains the failure, so the emptied password field should not also nag.
+      this.showErrors.set(false);
       this.form.controls.password.reset();
     } finally {
       this.busy.set(false);

@@ -193,6 +193,8 @@ export class RegisterPage {
     const { username, password } = this.form.getRawValue();
     try {
       await this.session.register(username.trim(), password);
+      // Clearing the fields while errors are armed would flash required messages until navigation ends.
+      this.showErrors.set(false);
       this.form.reset();
       await this.router.navigateByUrl('/vault');
     } catch (e) {
