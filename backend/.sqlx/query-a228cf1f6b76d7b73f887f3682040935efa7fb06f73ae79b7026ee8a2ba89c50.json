@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select k as \"k!\" from unnest($1::text[]) as k\n           where not exists (select 1 from files where object_key = k)\n             and not exists (select 1 from object_deletions where object_key = k)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "k!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a228cf1f6b76d7b73f887f3682040935efa7fb06f73ae79b7026ee8a2ba89c50"
+}

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "r16a-vault API",
-    "description": "Zero knowledge credential vault. Credential fields are opaque ciphertext produced by the clients.",
+    "description": "Zero knowledge credential vault. Credential, note and file fields are opaque ciphertext produced by the clients.",
     "version": "1"
   },
   "paths": {
@@ -412,6 +412,40 @@
         }
       }
     },
+    "/api/v1/credentials/{id}/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "list_for_credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
     "/api/v1/credentials/{id}/folder": {
       "put": {
         "tags": [
@@ -446,6 +480,272 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CredentialDto"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {}
+        }
+      }
+    },
+    "/api/v1/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {}
+        }
+      },
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDto"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "409": {},
+          "413": {},
+          "429": {},
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/files/{id}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDto"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Works in any state, which is how a client cancels an upload.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {}
+        }
+      }
+    },
+    "/api/v1/files/{id}/complete": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDto"
+                }
+              }
+            }
+          },
+          "404": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/v1/files/{id}/content": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "The ciphertext as stored. Always an attachment, never something a browser should render.",
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {},
+          "503": {}
+        }
+      },
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "summary": "The raw ciphertext, streamed. `Content-Length` must equal the size declared at creation.",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {},
+          "404": {},
+          "409": {},
+          "411": {},
+          "413": {},
+          "429": {},
+          "503": {}
+        }
+      }
+    },
+    "/api/v1/files/{id}/credential": {
+      "put": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Attaches a file to a credential or makes it standalone. The sealed blobs are not touched.",
+        "operationId": "attach",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDto"
                 }
               }
             }
@@ -686,17 +986,203 @@
           "404": {}
         }
       }
+    },
+    "/api/v1/me/storage": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "usage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsageDto"
+                }
+              }
+            }
+          },
+          "401": {}
+        }
+      }
+    },
+    "/api/v1/notes": {
+      "get": {
+        "tags": [
+          "notes"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NoteSummaryDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {}
+        }
+      },
+      "post": {
+        "tags": [
+          "notes"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDto"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "413": {}
+        }
+      }
+    },
+    "/api/v1/notes/{id}": {
+      "get": {
+        "tags": [
+          "notes"
+        ],
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDto"
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      },
+      "put": {
+        "tags": [
+          "notes"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDto"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "409": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "notes"
+        ],
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AttachFileRequest": {
+        "type": "object",
+        "properties": {
+          "credentialId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The credential to attach to, or null to make the file standalone."
+          }
+        },
+        "additionalProperties": false
+      },
       "AuthConfigResponse": {
         "type": "object",
         "required": [
           "registrationEnabled",
+          "filesEnabled",
           "oidcEnabled"
         ],
         "properties": {
+          "filesEnabled": {
+            "type": "boolean",
+            "description": "False when the server has no object storage, so clients hide the file UI."
+          },
           "oidcDisplayName": {
             "type": [
               "string",
@@ -800,6 +1286,47 @@
         },
         "additionalProperties": false
       },
+      "CreateFileRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "meta",
+          "wrappedKey",
+          "size"
+        ],
+        "properties": {
+          "credentialId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Attaches the file to this credential. Absent or null for a standalone file."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Generated by the client so it can be bound into the AEAD associated data."
+          },
+          "meta": {
+            "type": "string",
+            "format": "byte",
+            "description": "Sealed file meta blob, base64. Opaque to the server."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ciphertext length the client will upload. Reserves quota, and the upload must match it.",
+            "minimum": 0
+          },
+          "wrappedKey": {
+            "type": "string",
+            "format": "byte",
+            "description": "The file key sealed with the vault key, base64, exactly 73 bytes decoded."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateFolderRequest": {
         "type": "object",
         "required": [
@@ -816,6 +1343,32 @@
             "type": "string",
             "format": "byte",
             "description": "Sealed name blob, base64. Opaque to the server."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateNoteRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "meta",
+          "secret"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Generated by the client so it can be bound into the AEAD associated data."
+          },
+          "meta": {
+            "type": "string",
+            "format": "byte",
+            "description": "Sealed title blob, base64. Opaque to the server."
+          },
+          "secret": {
+            "type": "string",
+            "format": "byte",
+            "description": "Sealed body blob, base64, at most 32 768 bytes decoded."
           }
         },
         "additionalProperties": false
@@ -895,6 +1448,58 @@
           },
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "FileDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "meta",
+          "wrappedKey",
+          "size",
+          "state",
+          "createdAt"
+        ],
+        "properties": {
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credentialId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meta": {
+            "type": "string",
+            "format": "byte"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ciphertext length in bytes."
+          },
+          "state": {
+            "type": "string",
+            "description": "`pending`, `uploading`, `uploaded` or `complete`. Lists only ever show complete files."
+          },
+          "wrappedKey": {
+            "type": "string",
+            "format": "byte"
           }
         }
       },
@@ -1050,6 +1655,76 @@
         },
         "additionalProperties": false
       },
+      "NoteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "meta",
+          "secret",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meta": {
+            "type": "string",
+            "format": "byte"
+          },
+          "secret": {
+            "type": "string",
+            "format": "byte"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "NoteSummaryDto": {
+        "type": "object",
+        "description": "What the list needs. The body stays on the server until the note is opened.",
+        "required": [
+          "id",
+          "meta",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meta": {
+            "type": "string",
+            "format": "byte"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PendingResponse": {
         "type": "object",
         "properties": {
@@ -1187,6 +1862,57 @@
           }
         }
       },
+      "StorageUsageDto": {
+        "type": "object",
+        "required": [
+          "filesEnabled",
+          "bytesUsed",
+          "bytesQuota",
+          "maxFileBytes",
+          "fileCount",
+          "maxFiles",
+          "noteCount",
+          "maxNotes"
+        ],
+        "properties": {
+          "bytesQuota": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "bytesUsed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ciphertext bytes stored or reserved by unfinished uploads."
+          },
+          "fileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "filesEnabled": {
+            "type": "boolean",
+            "description": "False when the server has no object storage, so clients hide the file UI."
+          },
+          "maxFileBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Largest plaintext file the server accepts.",
+            "minimum": 0
+          },
+          "maxFiles": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxNotes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "noteCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UnlockResponse": {
         "type": "object",
         "required": [
@@ -1213,6 +1939,30 @@
             "format": "byte"
           }
         }
+      },
+      "UpdateNoteRequest": {
+        "type": "object",
+        "required": [
+          "meta",
+          "secret",
+          "version"
+        ],
+        "properties": {
+          "meta": {
+            "type": "string",
+            "format": "byte"
+          },
+          "secret": {
+            "type": "string",
+            "format": "byte"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version the client read. A different current version means someone else edited\nthe note in the meantime, and the update is refused with 409."
+          }
+        },
+        "additionalProperties": false
       },
       "UserSummary": {
         "type": "object",
@@ -1247,6 +1997,12 @@
     },
     {
       "name": "folders"
+    },
+    {
+      "name": "notes"
+    },
+    {
+      "name": "files"
     }
   ]
 }

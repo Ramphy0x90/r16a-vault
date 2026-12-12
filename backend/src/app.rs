@@ -16,7 +16,7 @@ use tower_http::{
     set_header::SetResponseHeaderLayer, timeout::TimeoutLayer, trace::TraceLayer,
 };
 
-use crate::{account, auth, credentials, error, folders, http, oidc, state::AppState};
+use crate::{account, auth, credentials, error, files, folders, http, notes, oidc, state::AppState};
 
 /// Large enough for two maximum size blobs in base64 plus JSON overhead.
 pub const BODY_LIMIT: usize = 64 * 1024;
@@ -55,7 +55,20 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route(
             "/folders/{id}",
             put(folders::handlers::rename).delete(folders::handlers::delete),
-        );
+        )
+        .route("/credentials/{id}/files", get(files::handlers::list_for_credential))
+        .route("/notes", get(notes::handlers::list).post(notes::handlers::create))
+        .route(
+            "/notes/{id}",
+            get(notes::handlers::get)
+                .put(notes::handlers::update)
+                .delete(notes::handlers::delete),
+        )
+        .route("/files", get(files::handlers::list).post(files::handlers::create))
+        .route("/files/{id}", get(files::handlers::get).delete(files::handlers::delete))
+        .route("/files/{id}/complete", post(files::handlers::complete))
+        .route("/files/{id}/credential", put(files::handlers::attach))
+        .route("/me/storage", get(files::handlers::usage));
 
     let api = if state.config.expose_openapi {
         api.route("/openapi.json", get(|| async { Json(crate::openapi::document()) }))
@@ -63,7 +76,30 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         api
     };
 
-    let api = api.layer(middleware::from_fn_with_state(state.clone(), http::csrf::csrf_layer));
+    // JSON routes keep the global body limit and timeout. File content gets its own, larger
+    // limit and longer timeout, and streams instead of being collected (DOCUMENTS_SPEC 5.3).
+    let api = with_json_limits(api);
+    let transfer_limit =
+        usize::try_from(files::service::ciphertext_len(state.config.documents.max_file_bytes)).unwrap_or(usize::MAX);
+    let transfer = Router::new()
+        .route(
+            "/files/{id}/content",
+            put(files::handlers::upload).get(files::handlers::download),
+        )
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            state.config.documents.transfer_timeout,
+        ))
+        .layer(DefaultBodyLimit::disable())
+        .layer(RequestBodyLimitLayer::new(transfer_limit));
+    let api = api
+        .merge(transfer)
+        .layer(middleware::from_fn_with_state(state.clone(), http::csrf::csrf_layer));
+    let ops = with_json_limits(
+        Router::new()
+            .route("/healthz", get(|| async { StatusCode::OK }))
+            .route("/readyz", get(readyz)),
+    );
 
     // Every backend response is API data or a health probe, none of it may be cached.
     let security_headers = ServiceBuilder::new()
@@ -90,9 +126,8 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
 
     Router::new()
         .nest("/api/v1", api)
-        .route("/healthz", get(|| async { StatusCode::OK }))
-        .route("/readyz", get(readyz))
-        .merge(extra)
+        .merge(ops)
+        .merge(with_json_limits(extra))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(
             ServiceBuilder::new()
@@ -114,21 +149,35 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
                 // document with request id, no-store and the API security headers.
                 .layer(CatchPanicLayer::custom(|_| {
                     error::AppError::internal("handler panicked").into_response()
-                }))
-                .layer(TimeoutLayer::with_status_code(
-                    StatusCode::REQUEST_TIMEOUT,
-                    REQUEST_TIMEOUT,
-                ))
-                .layer(DefaultBodyLimit::max(BODY_LIMIT))
-                .layer(RequestBodyLimitLayer::new(BODY_LIMIT)),
+                })),
         )
         .with_state(state)
 }
 
+/// The global request timeout and body limit, applied per router so the file content route
+/// can have its own.
+fn with_json_limits(router: Router<AppState>) -> Router<AppState> {
+    router
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+}
+
+/// Ready means the database answers and, when files are enabled, the bucket does too, so a
+/// replica that cannot reach Garage leaves the load balancer instead of failing uploads.
 async fn readyz(State(state): State<AppState>) -> StatusCode {
-    let probe = crate::sessions::repository::ping(&state.db);
-    match tokio::time::timeout(Duration::from_secs(2), probe).await {
-        Ok(Ok(_)) => StatusCode::OK,
+    let db = async { crate::sessions::repository::ping(&state.db).await.is_ok() };
+    let store = async {
+        match &state.store {
+            Some(s) => s.ready().await,
+            None => true,
+        }
+    };
+    match tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(db, store) }).await {
+        Ok((true, true)) => StatusCode::OK,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

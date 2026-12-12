@@ -36,15 +36,29 @@ pub fn decode_exact(s: &str, len: usize, slug: &'static str) -> Result<Vec<u8>, 
 
 /// Validates the sealed blob envelope described in SPEC section 3.4.
 pub fn decode_blob(s: &str, slug: &'static str) -> Result<Vec<u8>, AppError> {
-    if s.len() > BLOB_MAX_LEN.div_ceil(3) * 4 {
+    decode_blob_max(s, BLOB_MAX_LEN, slug)
+}
+
+/// The same envelope check with a different upper bound, for note bodies (DOCUMENTS_SPEC 3.6).
+pub fn decode_blob_max(s: &str, max: usize, slug: &'static str) -> Result<Vec<u8>, AppError> {
+    if s.len() > max.div_ceil(3) * 4 {
         return Err(AppError::PayloadTooLarge("blob-too-large"));
     }
     let out = STANDARD.decode(s).map_err(|_| AppError::BadRequest(slug))?;
     if out.len() < BLOB_MIN_LEN || out.first() != Some(&BLOB_VERSION) {
         return Err(AppError::BadRequest(slug));
     }
-    if out.len() > BLOB_MAX_LEN {
+    if out.len() > max {
         return Err(AppError::PayloadTooLarge("blob-too-large"));
+    }
+    Ok(out)
+}
+
+/// A file key wrapped by the vault key has the same fixed size as the wrapped vault key.
+pub fn decode_wrapped_file_key(s: &str) -> Result<Vec<u8>, AppError> {
+    let out = decode_exact(s, WRAPPED_VAULT_KEY_LEN, "invalid-wrapped-key")?;
+    if out[0] != BLOB_VERSION {
+        return Err(AppError::BadRequest("invalid-wrapped-key"));
     }
     Ok(out)
 }

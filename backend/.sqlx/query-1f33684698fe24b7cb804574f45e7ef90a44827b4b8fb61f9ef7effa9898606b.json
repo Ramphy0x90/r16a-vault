@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update notes set meta_ct = $3, secret_ct = $4, version = version + 1, updated_at = now()\n         where id = $1 and user_id = $2 and version = $5\n         returning id, meta_ct, secret_ct, version, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "meta_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "meta_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "secret_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "secret_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1f33684698fe24b7cb804574f45e7ef90a44827b4b8fb61f9ef7effa9898606b"
+}

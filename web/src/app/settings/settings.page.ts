@@ -13,11 +13,12 @@ import { ToastService } from '../core/ui/toast.service';
 import { VaultSessionStore } from '../core/vault/vault-session.store';
 import { Icon } from '../shared/icon';
 import { SessionsPanel } from './sessions-panel';
+import { StoragePanel } from './storage-panel';
 
 @Component({
   selector: 'app-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, PasswordInput, Icon, SessionsPanel],
+  imports: [ReactiveFormsModule, PasswordInput, Icon, SessionsPanel, StoragePanel],
   template: `
     <div class="page">
       <header class="page-head">
@@ -126,6 +127,11 @@ import { SessionsPanel } from './sessions-panel';
             </button>
           </div>
         </form>
+      </section>
+
+      <section class="group" aria-labelledby="s-storage">
+        <h2 id="s-storage">Storage</h2>
+        <div class="card storage"><app-storage-panel /></div>
       </section>
 
       <section class="group" aria-labelledby="s-sessions">
@@ -375,6 +381,9 @@ import { SessionsPanel } from './sessions-panel';
     }
     .sessions {
       padding: 6px 18px;
+    }
+    .storage {
+      padding: 14px 18px;
     }
     .about {
       display: flex;

@@ -311,6 +311,7 @@ export class Shell {
   private readonly drawer = viewChild.required<ElementRef<HTMLDialogElement>>('drawer');
   protected readonly nav: readonly NavItem[] = [
     { path: '/vault', label: 'Vault', icon: 'key' },
+    { path: '/documents', label: 'Documents', icon: 'files' },
     { path: '/generator', label: 'Generator', icon: 'wand' },
     { path: '/settings', label: 'Settings', icon: 'settings' },
   ];

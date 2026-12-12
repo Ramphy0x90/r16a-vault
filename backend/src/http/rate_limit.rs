@@ -52,6 +52,38 @@ impl IpRateLimiter {
     }
 }
 
+/// Per account limiter for work that is costly per request, such as uploads. Keyed by the
+/// session's user id, in memory per replica like the IP limiter.
+#[derive(Clone)]
+pub struct UserRateLimiter {
+    inner: Arc<DefaultKeyedRateLimiter<uuid::Uuid>>,
+}
+
+impl UserRateLimiter {
+    pub fn new(burst: u32, period: Duration) -> Self {
+        let burst = NonZeroU32::new(burst).unwrap_or(NonZeroU32::MIN);
+        let quota = Quota::with_period(period)
+            .unwrap_or_else(|| Quota::per_second(NonZeroU32::MIN))
+            .allow_burst(burst);
+        Self {
+            inner: Arc::new(RateLimiter::keyed(quota)),
+        }
+    }
+
+    pub fn check(&self, user_id: uuid::Uuid) -> Result<(), AppError> {
+        self.inner
+            .check_key(&user_id)
+            .map_err(|not_until| AppError::TooManyRequests {
+                retry_after: not_until.wait_time_from(DefaultClock::default().now()),
+            })
+    }
+
+    pub fn prune(&self) {
+        self.inner.retain_recent();
+        self.inner.shrink_to_fit();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -142,6 +142,15 @@ All settings are environment variables, validated at startup. Secrets have no de
 | `R16A_OIDC_MOBILE_REDIRECT` | `<R16A_PUBLIC_URL>/app/oidc-callback` | Verified https link that hands the mobile sign-in code to the app. Must be https on `R16A_PUBLIC_URL`. |
 | `R16A_EXTENSION_ORIGINS` | none | Optional. Restricts which browser extension origins may sign in (`chrome-extension://<id>`, `moz-extension://<uuid>`), comma separated. Empty accepts any well formed extension origin, which store installs need. Extension requests are accepted only without a session cookie. |
 | `R16A_OIDC_EXTENSION_REDIRECTS` | none | Exact `identity.getRedirectURL('oidc')` values of the extension, for single sign-on from it. Shown on the extension's settings page. |
+| `R16A_S3_ENDPOINT`, `R16A_S3_BUCKET`, `R16A_S3_ACCESS_KEY_ID` | unset | Object storage for encrypted files (Garage v1). Set all of them or none. None disables files while notes keep working. |
+| `R16A_S3_SECRET_ACCESS_KEY` | required with the group above | Garage secret key. No default, placeholders and repetitive values are refused. |
+| `R16A_S3_REGION` | `garage` | Region sent with S3 requests. |
+| `R16A_FILE_MAX_BYTES` | `26214400` (25 MiB) | Largest plaintext file. Raise `R16A_FILE_BODY_LIMIT` on the web image with it. |
+| `R16A_STORAGE_QUOTA_BYTES` | `524288000` (500 MiB) | Ciphertext bytes per user, including unfinished uploads. |
+| `R16A_MAX_NOTES` / `R16A_MAX_FILES` / `R16A_MAX_PENDING_UPLOADS` | `1000` / `1000` / `4` | Per user caps. |
+| `R16A_FILE_TRANSFER_TIMEOUT_SECS` | `300` | Timeout of the file content routes. Every other route keeps 15 s. |
+| `R16A_FILE_PENDING_TTL_SECS` | `3600` | Unfinished uploads older than this are removed with their objects. Must exceed the transfer timeout. |
+| `R16A_FILE_UPLOAD_CONCURRENCY` | `16` | Uploads streaming through one replica at once. |
 
 **Mobile single sign-on uses verified links.** The callback is `https://zaltys.app/app/oidc-callback`, and Android and iOS give it only to the app the domain vouches for. To make it work:
 
@@ -166,9 +175,10 @@ Set the issuer URL to the provider's `/application/o/<slug>/` URL. Accounts link
 ## Tests and checks
 
 ```sh
-# Backend: 74 tests, including sqlx::test integration tests for every endpoint,
-# cross-user isolation, throttling, expiry, CSRF (also for extension origins) and OIDC
-# against a mock provider
+# Backend: sqlx::test integration tests for every endpoint, cross-user isolation,
+# throttling, expiry, CSRF (also for extension origins), OIDC against a mock provider, and
+# notes and files against a real Garage. The file tests need the dev compose Garage
+# (docker compose -f deploy/compose/docker-compose.dev.yml up -d), or R16A_TEST_S3_* set.
 cd backend
 cargo test
 cargo clippy --all-targets -- -D warnings
@@ -182,11 +192,11 @@ cargo sqlx prepare -- --all-targets
 # After changing the API, refresh docs/openapi.json
 R16A_WRITE_OPENAPI=1 cargo test --test openapi
 
-# Shared client code: 71 tests, including the shared crypto vectors, TOTP, generator
+# Shared client code, including the shared crypto vectors (notes, file keys and file content), TOTP, generator
 # statistics and URL matching with Public Suffix List cases
 npm test --workspace @zaltys/vault-core
 
-# Web: 31 tests for guards, clipboard, auto-lock and the reveal/copy components
+# Web: guards, clipboard, auto-lock, the reveal/copy components, documents and file crypto
 cd web && npm test && npm run lint && npm run format:check
 
 # Browser extension: unit tests, Chromium end to end tests, live flow (see extension/README.md)
@@ -256,7 +266,7 @@ docker build -t registry.r16a.cloud/r16a-vault-backend:latest backend
 docker build -t registry.r16a.cloud/r16a-vault-web:latest -f web/Dockerfile .
 docker push registry.r16a.cloud/r16a-vault-backend:latest
 docker push registry.r16a.cloud/r16a-vault-web:latest
-kubectl apply -f deploy/k8s/backend.yaml -f deploy/k8s/web.yaml -f deploy/k8s/ingress.yaml
+kubectl apply -f deploy/k8s/networkpolicy.yaml -f deploy/k8s/backend.yaml -f deploy/k8s/web.yaml -f deploy/k8s/ingress.yaml
 kubectl -n r16a-vault rollout restart deploy   # on later releases
 ```
 
@@ -268,12 +278,14 @@ Migrations run in an init container of the backend pod with the schema owner cre
 
 - **Web delivery trust.** Whoever controls the server can serve modified JavaScript that captures your master password. That's true of every browser-based end-to-end encrypted app. The strict CSP, Trusted Types and SRI make injection harder, not impossible; the mobile app isn't exposed this way.
 - **No rollback protection.** A malicious server can't read or swap entries, but it can delete them or replay an older version of the same entry.
-- **Metadata.** The server sees how many entries you have, rough blob sizes, timestamps, IP addresses and user agents.
+- **Metadata.** The server sees how many entries, notes and files you have, rough blob sizes, each file's size to 64 KiB, which credential a file is attached to, timestamps, IP addresses and user agents (DOCUMENTS_SPEC 2.3).
+- **Files on mobile.** Opening a file in another app needs a plaintext copy in the app's private temporary folder. It is deleted when you leave the file, on lock and at the next start, but the other app keeps its own copy, and flash storage does not erase deleted data securely. Previews of images and PDFs stay in memory.
+- **Backups.** Database backups no longer hold everything. Encrypted file content lives in the Garage bucket, which needs its own backup taken with the database (docs/OPERATING.md).
 - **Memory.** JavaScript and Dart strings can't be wiped. Byte buffers and libsodium keys are wiped and plaintext is dropped quickly, but this is best effort.
 - **Clipboard on web.** If the browser blocks reading the clipboard, it's cleared after 30 seconds regardless, which can erase something you copied later. OS clipboard managers may keep copies.
 - **Username enumeration** is possible through registration (the "taken" message). It's rate limited; turn off registration after setup.
 - **Rate limits are per replica.** The per-account backoff is global (stored in the database). Under a distributed guessing attack, anonymous sign in to one account can be slowed to about one attempt a minute; unlocking an existing session is never affected.
-- **No NetworkPolicy in the Kubernetes setup.** Like the other apps on the cluster, anything that can reach the backend Service from inside the cluster or LAN can also set `X-Forwarded-For`. Per account throttling still applies.
+- **Ingress is open inside the cluster.** The only NetworkPolicy limits the backend's egress (DNS, PostgreSQL, Garage). Anything that can reach the backend Service from inside the cluster or LAN can also set `X-Forwarded-For`. Per account throttling still applies.
 - **No project licence or security contact yet.** Add a `LICENSE` and `SECURITY.md` before sharing the code.
 - **No account recovery**, by design. A forgotten master password means a lost vault.
 - **Not yet done:** editing a credential, linking an existing local account to OIDC, export, QR import of authenticator secrets, biometric unlock, a browser extension.

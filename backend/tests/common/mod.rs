@@ -40,6 +40,30 @@ pub fn config(overrides: &[(&str, &str)]) -> Config {
 pub struct TestApp {
     pub router: Router,
     pub db: PgPool,
+    pub state: AppState,
+}
+
+/// Garage from the dev compose file, unless R16A_TEST_S3_* point elsewhere.
+pub fn s3_env() -> Vec<(String, String)> {
+    let get = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_owned());
+    vec![
+        (
+            "R16A_S3_ENDPOINT".into(),
+            get("R16A_TEST_S3_ENDPOINT", "http://127.0.0.1:3900"),
+        ),
+        ("R16A_S3_BUCKET".into(), get("R16A_TEST_S3_BUCKET", "zaltys")),
+        (
+            "R16A_S3_ACCESS_KEY_ID".into(),
+            get("R16A_TEST_S3_ACCESS_KEY_ID", "GK5d1c0e8f2a7b3946c1d8e0f2"),
+        ),
+        (
+            "R16A_S3_SECRET_ACCESS_KEY".into(),
+            get(
+                "R16A_TEST_S3_SECRET_ACCESS_KEY",
+                "8c3f1a9e5b7d2046e1f8a3c5b9d7e2f40a6c8e1b3d5f7a9c2e4b6d8f0a1c3e5b",
+            ),
+        ),
+    ]
 }
 
 pub struct Resp {
@@ -81,8 +105,23 @@ impl TestApp {
             .with_env_filter("warn")
             .try_init();
         let state = AppState::new(db.clone(), config(overrides)).expect("state");
-        let router = app::router(state).layer(MockConnectInfo(SocketAddr::from(([203, 0, 113, 7], 4000))));
-        Self { router, db }
+        Self::from_state(db, state)
+    }
+
+    pub fn from_state(db: PgPool, state: AppState) -> Self {
+        let router = app::router(state.clone()).layer(MockConnectInfo(SocketAddr::from(([203, 0, 113, 7], 4000))));
+        Self { router, db, state }
+    }
+
+    /// An app with object storage, writing below a prefix of its own.
+    pub fn with_files(db: PgPool, overrides: &[(&str, &str)]) -> Self {
+        let s3 = s3_env();
+        let mut all: Vec<(&str, &str)> = s3.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        all.extend_from_slice(overrides);
+        let mut state = AppState::new(db.clone(), config(&all)).expect("state");
+        let prefix = format!("t-{}/", uuid::Uuid::new_v4());
+        state.store = state.store.map(|s| s.with_prefix(prefix));
+        Self::from_state(db, state)
     }
 
     /// Keeps every backoff window the server has opened closed for an hour, and returns how many

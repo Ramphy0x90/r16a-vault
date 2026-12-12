@@ -22,6 +22,7 @@ Last updated [date]
 |---|---|---|---|
 | Your username | Your account | Contract (GDPR Art. 6(1)(b)) | Until you delete your account |
 | Encrypted vault entries, their number, size and timestamps | Storing your vault | Contract | Until you delete them or your account |
+| Encrypted notes and files, their number, approximate size (to 64 KiB), upload times and which entry a file is attached to | Storing your documents | Contract | Until you delete them, the entry they are attached to, or your account. File content is removed from storage within minutes of deletion |
 | Technical account data (a hash derived from your master password, a salt, your encrypted vault key) | Letting you sign in and unlock | Contract | Until you delete your account |
 | Your devices and their last activity (browser or app type, times) | Keeping you signed in; letting you review and end sessions | Contract and our legitimate interest in security (Art. 6(1)(f)) | Until the session ends, at most [12 hours] |
 | Your network (IP address shortened to its first three parts) and the pages requested | Protecting the service against abuse | Legitimate interest in security | [About N days] |
@@ -50,7 +51,7 @@ You can complain to a supervisory authority, in Switzerland the Federal Data Pro
 
 ## Security
 
-Your vault is encrypted with Argon2id and XChaCha20-Poly1305 on your device. Connections use TLS. Choose a strong master password, it cannot be recovered or reset.
+Your vault is encrypted with Argon2id and XChaCha20-Poly1305 on your device. Files are encrypted on your device with a key of their own before upload. If you open a file in another app on your phone, that app receives a decrypted copy. Connections use TLS. Choose a strong master password, it cannot be recovered or reset.
 
 ## Changes
 

@@ -19,7 +19,19 @@ import {
   openSecret,
   sealCredential,
   sealFolderName,
+  newFileKey,
+  openFileMeta,
+  openNoteMeta,
+  openNoteSecret,
+  sealFileMeta,
+  sealNote,
+  unwrapFileKey,
+  wrapFileKey,
   type CredentialMeta,
+  type FileMeta,
+  type NoteMeta,
+  type NoteSecret,
+  type SealedNote,
   type CredentialSecret,
   type KdfParams,
   type KeyMaterial,
@@ -31,8 +43,12 @@ import {
 export type {
   CredentialMeta,
   CredentialSecret,
+  FileMeta,
   KeyMaterial,
+  NoteMeta,
+  NoteSecret,
   SealedCredential,
+  SealedNote,
 } from '@zaltys/vault-core';
 
 interface WorkerReply {
@@ -127,6 +143,45 @@ export class VaultCryptoService {
 
   async openFolderName(vaultKey: Uint8Array, id: string, blobB64: string): Promise<string> {
     return openFolderName(await loadSodium(), vaultKey, id, blobB64);
+  }
+
+  async sealNote(
+    vaultKey: Uint8Array,
+    id: string,
+    meta: NoteMeta,
+    secret: NoteSecret,
+  ): Promise<SealedNote> {
+    return sealNote(await loadSodium(), vaultKey, id, meta, secret);
+  }
+
+  async openNoteMeta(vaultKey: Uint8Array, id: string, blobB64: string): Promise<NoteMeta> {
+    return openNoteMeta(await loadSodium(), vaultKey, id, blobB64);
+  }
+
+  async openNoteSecret(vaultKey: Uint8Array, id: string, blobB64: string): Promise<NoteSecret> {
+    return openNoteSecret(await loadSodium(), vaultKey, id, blobB64);
+  }
+
+  /** A fresh key for one file. The caller wipes it once the upload is sealed. */
+  async newFileKey(): Promise<Uint8Array> {
+    return newFileKey(await loadSodium());
+  }
+
+  async wrapFileKey(vaultKey: Uint8Array, id: string, fileKey: Uint8Array): Promise<string> {
+    return wrapFileKey(await loadSodium(), vaultKey, id, fileKey);
+  }
+
+  /** Unwraps one file key. The caller hands it to the file worker and wipes its copy. */
+  async unwrapFileKey(vaultKey: Uint8Array, id: string, wrappedB64: string): Promise<Uint8Array> {
+    return unwrapFileKey(await loadSodium(), vaultKey, id, wrappedB64);
+  }
+
+  async sealFileMeta(vaultKey: Uint8Array, id: string, meta: FileMeta): Promise<string> {
+    return sealFileMeta(await loadSodium(), vaultKey, id, meta);
+  }
+
+  async openFileMeta(vaultKey: Uint8Array, id: string, blobB64: string): Promise<FileMeta> {
+    return openFileMeta(await loadSodium(), vaultKey, id, blobB64);
   }
 
   private wipe(sodium: Sodium, keys: Subkeys): void {

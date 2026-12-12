@@ -49,6 +49,16 @@ String messageFor(Object e) {
     'unauthenticated' => 'Your session has ended. Please sign in again.',
     'network' => 'The server could not be reached. Check the address and your connection.',
     'credential-limit' => 'This vault has reached its maximum number of entries.',
+    'note-limit' => 'This vault has reached its maximum number of notes.',
+    'note-version-mismatch' => 'This note was changed on another device. Open it again to see the latest version.',
+    'file-limit' => 'This vault has reached its maximum number of files.',
+    'file-too-large' => 'This file is larger than the server accepts.',
+    'storage-quota-exceeded' => 'Not enough storage left for this file. Delete files you no longer need.',
+    'too-many-pending-uploads' => 'Too many uploads are still running. Wait for them to finish.',
+    'files-disabled' => 'File storage is not set up on this server.',
+    'upload-size-mismatch' ||
+    'upload-interrupted' ||
+    'upload-incomplete' => 'The upload did not finish. Please try again.',
     _ => err.status >= 500 ? 'The server had a problem. Please try again.' : 'The request could not be completed.',
   };
 }

@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, meta_ct, secret_ct, version, created_at, updated_at from notes where id = $1 and user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "meta_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "meta_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "secret_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "secret_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e8f5cc8fb90da94f431371ca75cba10c285f952b0ba09216c70f715532484878"
+}

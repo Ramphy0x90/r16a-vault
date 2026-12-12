@@ -8,11 +8,14 @@ pub mod config;
 pub mod credentials;
 pub mod crypto;
 pub mod error;
+pub mod files;
 pub mod folders;
 pub mod http;
+pub mod notes;
 pub mod oidc;
 pub mod openapi;
 pub mod sessions;
 pub mod state;
+pub mod storage;
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");

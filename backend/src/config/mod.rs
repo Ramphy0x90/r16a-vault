@@ -56,6 +56,33 @@ pub struct OidcConfig {
     pub extension_redirects: Vec<String>,
 }
 
+/// S3 compatible object storage for file content (DOCUMENTS_SPEC 6). Absent means files are
+/// disabled while notes keep working.
+#[derive(Debug)]
+pub struct S3Config {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    pub access_key_id: String,
+    pub secret_access_key: SecretString,
+}
+
+/// Limits for notes and files. Every value is configurable, the defaults are DOCUMENTS_SPEC 5.5.
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentLimits {
+    /// Largest plaintext file a client may upload, in bytes.
+    pub max_file_bytes: u64,
+    /// Ciphertext bytes one user may store, counting reservations of unfinished uploads.
+    pub quota_bytes: u64,
+    pub max_notes: i64,
+    pub max_files: i64,
+    pub max_pending_uploads: i64,
+    /// Rows that never completed are removed after this long, objects too.
+    pub pending_ttl: Duration,
+    pub transfer_timeout: Duration,
+    pub upload_concurrency: usize,
+}
+
 #[derive(Debug)]
 pub struct Config {
     pub bind: SocketAddr,
@@ -89,6 +116,94 @@ pub struct Config {
     pub db_max_connections: u32,
     pub public_url: String,
     pub oidc: Option<OidcConfig>,
+    pub s3: Option<S3Config>,
+    pub documents: DocumentLimits,
+}
+
+const S3_VARS: [&str; 4] = [
+    "R16A_S3_ENDPOINT",
+    "R16A_S3_BUCKET",
+    "R16A_S3_ACCESS_KEY_ID",
+    "R16A_S3_SECRET_ACCESS_KEY",
+];
+
+/// The S3 settings are a group. None set disables files, a partial set is a mistake that
+/// would otherwise only show up on the first upload.
+fn s3_config(get: &impl Fn(&str) -> Option<String>, dev_mode: bool) -> Result<Option<S3Config>, ConfigError> {
+    let present = S3_VARS.iter().filter(|n| get(n).is_some()).count();
+    if present == 0 {
+        return Ok(None);
+    }
+    let required = |name: &'static str| {
+        get(name)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or(ConfigError::Missing(name))
+    };
+    let endpoint = required("R16A_S3_ENDPOINT")?.trim_end_matches('/').to_owned();
+    if origin_of(&endpoint).is_none_or(|o| o != endpoint.to_ascii_lowercase()) {
+        return Err(ConfigError::Invalid {
+            name: "R16A_S3_ENDPOINT",
+            reason: "must be an http or https origin such as http://192.0.2.10:3900".into(),
+        });
+    }
+    let bucket = required("R16A_S3_BUCKET")?;
+    let access_key_id = required("R16A_S3_ACCESS_KEY_ID")?;
+    let secret = secret_bytes(get, "R16A_S3_SECRET_ACCESS_KEY", dev_mode)?
+        .ok_or(ConfigError::Missing("R16A_S3_SECRET_ACCESS_KEY"))?;
+    let secret = String::from_utf8(secret.expose_secret().clone()).map_err(|_| ConfigError::Invalid {
+        name: "R16A_S3_SECRET_ACCESS_KEY",
+        reason: "must be text".into(),
+    })?;
+    Ok(Some(S3Config {
+        endpoint,
+        region: get("R16A_S3_REGION").unwrap_or_else(|| String::from("garage")),
+        bucket,
+        access_key_id,
+        secret_access_key: SecretString::from(secret),
+    }))
+}
+
+fn document_limits(get: &impl Fn(&str) -> Option<String>) -> Result<DocumentLimits, ConfigError> {
+    let positive = |name: &'static str, default: u64| -> Result<u64, ConfigError> {
+        let v = parse_or(get, name, default)?;
+        if v == 0 {
+            return Err(ConfigError::Invalid {
+                name,
+                reason: "must be greater than zero".into(),
+            });
+        }
+        Ok(v)
+    };
+    let count = |name: &'static str, default: u64| -> Result<i64, ConfigError> {
+        i64::try_from(positive(name, default)?).map_err(|_| ConfigError::Invalid {
+            name,
+            reason: "is too large".into(),
+        })
+    };
+    let limits = DocumentLimits {
+        max_file_bytes: positive("R16A_FILE_MAX_BYTES", 25 * 1024 * 1024)?,
+        quota_bytes: positive("R16A_STORAGE_QUOTA_BYTES", 500 * 1024 * 1024)?,
+        max_notes: count("R16A_MAX_NOTES", 1000)?,
+        max_files: count("R16A_MAX_FILES", 1000)?,
+        max_pending_uploads: count("R16A_MAX_PENDING_UPLOADS", 4)?,
+        pending_ttl: Duration::from_secs(positive("R16A_FILE_PENDING_TTL_SECS", 3600)?),
+        transfer_timeout: Duration::from_secs(positive("R16A_FILE_TRANSFER_TIMEOUT_SECS", 300)?),
+        upload_concurrency: usize::try_from(positive("R16A_FILE_UPLOAD_CONCURRENCY", 16)?).unwrap_or(16),
+    };
+    if limits.pending_ttl <= limits.transfer_timeout {
+        return Err(ConfigError::Invalid {
+            name: "R16A_FILE_PENDING_TTL_SECS",
+            reason: "must be longer than R16A_FILE_TRANSFER_TIMEOUT_SECS, or running uploads would be swept".into(),
+        });
+    }
+    // The ciphertext bound must fit the 64 bit sizes used everywhere else.
+    if limits.max_file_bytes > (1 << 40) {
+        return Err(ConfigError::Invalid {
+            name: "R16A_FILE_MAX_BYTES",
+            reason: "is unreasonably large".into(),
+        });
+    }
+    Ok(limits)
 }
 
 impl Config {
@@ -258,6 +373,8 @@ impl Config {
             log_json: get("R16A_LOG_FORMAT").is_none_or(|v| v != "pretty"),
             expose_openapi: parse_or(&get, "R16A_EXPOSE_OPENAPI", false)?,
             db_max_connections: parse_or(&get, "R16A_DB_MAX_CONNECTIONS", 10u32)?,
+            s3: s3_config(&get, dev_insecure_cookie)?,
+            documents: document_limits(&get)?,
         })
     }
 
@@ -404,6 +521,38 @@ mod tests {
 
     fn load(env: &HashMap<&'static str, String>) -> Result<Config, ConfigError> {
         Config::from_lookup(|k| env.get(k).cloned())
+    }
+
+    #[test]
+    fn storage_is_optional_but_all_or_nothing() {
+        let cfg = load(&base()).expect("valid");
+        assert!(cfg.s3.is_none());
+        assert_eq!(cfg.documents.max_file_bytes, 25 * 1024 * 1024);
+        let mut env = base();
+        env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900".into());
+        assert!(matches!(load(&env), Err(ConfigError::Missing("R16A_S3_BUCKET"))));
+        env.insert("R16A_S3_BUCKET", "zaltys".into());
+        env.insert("R16A_S3_ACCESS_KEY_ID", "GK0123456789abcdef01234567".into());
+        env.insert(
+            "R16A_S3_SECRET_ACCESS_KEY",
+            "change-me-0123456789abcdefghijklmnop".into(),
+        );
+        assert!(load(&env).is_err());
+        env.insert(
+            "R16A_S3_SECRET_ACCESS_KEY",
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".into(),
+        );
+        let cfg = load(&env).expect("valid");
+        assert_eq!(cfg.s3.expect("s3").region, "garage");
+        env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900/path".into());
+        assert!(load(&env).is_err());
+    }
+
+    #[test]
+    fn pending_ttl_must_exceed_transfer_timeout() {
+        let mut env = base();
+        env.insert("R16A_FILE_PENDING_TTL_SECS", "60".into());
+        assert!(load(&env).is_err());
     }
 
     #[test]

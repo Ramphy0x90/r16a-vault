@@ -39,6 +39,45 @@ services:
     networks: [db]
     restart: unless-stopped
 
+  # Object storage for encrypted file content, Garage v1 like production. It sits on an
+  # internal network that only the backend and the init step join, and publishes no port.
+  garage:
+    <<: *hardening
+    image: dxflrs/garage:v1.0.1@sha256:a5706cf1f3d7b349ac5133ec59ad8181b709270b75e5f2fa7b3e1a5c07d67137
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set GARAGE_RPC_SECRET in .env}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set GARAGE_ADMIN_TOKEN in .env}
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [storage]
+    restart: unless-stopped
+
+  # Idempotent one-shot that assigns the node, imports the key and creates the bucket.
+  garage-init:
+    <<: *hardening
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    entrypoint: ["/bin/sh", "/garage-init.sh"]
+    environment:
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      S3_ACCESS_KEY_ID: ${R16A_S3_ACCESS_KEY_ID:?set R16A_S3_ACCESS_KEY_ID in .env}
+      S3_SECRET_ACCESS_KEY: ${R16A_S3_SECRET_ACCESS_KEY:?set R16A_S3_SECRET_ACCESS_KEY in .env}
+      S3_BUCKET: ${R16A_S3_BUCKET:-zaltys}
+    volumes:
+      - ./garage/garage-init.sh:/garage-init.sh:ro
+    tmpfs: [/tmp]
+    depends_on:
+      garage:
+        condition: service_healthy
+    networks: [storage]
+    restart: "no"
+
   migrate:
     <<: *hardening
     build:
@@ -63,6 +102,12 @@ services:
       R16A_AUTH_PEPPER: ${R16A_AUTH_PEPPER:-}
       R16A_DEV_INSECURE_COOKIE: ${R16A_DEV_INSECURE_COOKIE:-true}
       R16A_REGISTRATION_ENABLED: ${R16A_REGISTRATION_ENABLED:-true}
+      R16A_S3_ENDPOINT: http://garage:3900
+      R16A_S3_BUCKET: ${R16A_S3_BUCKET:-zaltys}
+      R16A_S3_ACCESS_KEY_ID: ${R16A_S3_ACCESS_KEY_ID}
+      R16A_S3_SECRET_ACCESS_KEY: ${R16A_S3_SECRET_ACCESS_KEY}
+      R16A_FILE_MAX_BYTES: ${R16A_FILE_MAX_BYTES:-26214400}
+      R16A_STORAGE_QUOTA_BYTES: ${R16A_STORAGE_QUOTA_BYTES:-524288000}
       # Only the web container may set X-Forwarded-For. Its address is pinned below. The
       # network gateway, which carries traffic from published ports, is deliberately not trusted.
       R16A_TRUSTED_PROXY_CIDRS: 10.89.0.10/32
@@ -70,12 +115,14 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      garage-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/r16a-vault-backend", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 10
-    networks: [db, app]
+    networks: [db, app, storage]
     restart: unless-stopped
 
   web:
@@ -107,6 +154,8 @@ services:
 networks:
   db:
     internal: true
+  storage:
+    internal: true
   app:
     ipam:
       config:
@@ -114,3 +163,5 @@ networks:
 
 volumes:
   pgdata: {}
+  garage-meta: {}
+  garage-data: {}

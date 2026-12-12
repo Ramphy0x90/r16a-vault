@@ -182,4 +182,99 @@ class ApiClient {
   Future<void> deleteFolder(String id) => _json(dio.delete('/folders/${Uri.encodeComponent(id)}'));
 
   Future<void> deleteCredential(String id) => _json(dio.delete('/credentials/${Uri.encodeComponent(id)}'));
+
+  Future<List<T>> _list<T>(String path, T Function(Map<String, dynamic>) parse) async {
+    try {
+      final res = await dio.get<List<dynamic>>(path);
+      return [for (final row in res.data ?? const []) parse(row as Map<String, dynamic>)];
+    } catch (e) {
+      throw ApiError.from(e);
+    }
+  }
+
+  Future<List<NoteRow>> listNotes() => _list('/notes', NoteRow.fromJson);
+
+  Future<NoteRow> getNote(String id) => _json(dio.get('/notes/${Uri.encodeComponent(id)}')).then(NoteRow.fromJson);
+
+  Future<NoteRow> createNote(String id, String meta, String secret) =>
+      _json(dio.post('/notes', data: {'id': id, 'meta': meta, 'secret': secret})).then(NoteRow.fromJson);
+
+  /// Refused with 409 when the note changed since `version` was read.
+  Future<NoteRow> updateNote(String id, String meta, String secret, int version) => _json(
+    dio.put('/notes/${Uri.encodeComponent(id)}', data: {'meta': meta, 'secret': secret, 'version': version}),
+  ).then(NoteRow.fromJson);
+
+  Future<void> deleteNote(String id) => _json(dio.delete('/notes/${Uri.encodeComponent(id)}'));
+
+  Future<List<FileRow>> listFiles() => _list('/files', FileRow.fromJson);
+
+  Future<FileRow> createFile({
+    required String id,
+    required String meta,
+    required String wrappedKey,
+    required int size,
+    String? credentialId,
+  }) => _json(
+    dio.post(
+      '/files',
+      data: {'id': id, 'meta': meta, 'wrappedKey': wrappedKey, 'size': size, 'credentialId': credentialId},
+    ),
+  ).then(FileRow.fromJson);
+
+  /// Streams the ciphertext file. The length is the size declared at creation.
+  Future<void> uploadContent(
+    String id,
+    File body,
+    int length, {
+    required CancelToken cancel,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      await dio.put<void>(
+        '/files/${Uri.encodeComponent(id)}/content',
+        data: body.openRead(),
+        cancelToken: cancel,
+        onSendProgress: onProgress,
+        options: Options(
+          contentType: 'application/octet-stream',
+          headers: {Headers.contentLengthHeader: length},
+          sendTimeout: const Duration(minutes: 5),
+        ),
+      );
+    } catch (e) {
+      throw ApiError.from(e);
+    }
+  }
+
+  Future<FileRow> completeFile(String id) =>
+      _json(dio.post('/files/${Uri.encodeComponent(id)}/complete')).then(FileRow.fromJson);
+
+  /// Streams the ciphertext into `target`, which must be inside the app's private directory.
+  Future<void> downloadContent(
+    String id,
+    String target, {
+    required CancelToken cancel,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    try {
+      await dio.download(
+        '/files/${Uri.encodeComponent(id)}/content',
+        target,
+        cancelToken: cancel,
+        onReceiveProgress: onProgress,
+        deleteOnError: true,
+        options: Options(receiveTimeout: const Duration(minutes: 5)),
+      );
+    } catch (e) {
+      throw ApiError.from(e);
+    }
+  }
+
+  Future<FileRow> attachFile(String id, String? credentialId) => _json(
+    dio.put('/files/${Uri.encodeComponent(id)}/credential', data: {'credentialId': credentialId}),
+  ).then(FileRow.fromJson);
+
+  Future<void> deleteFile(String id) => _json(dio.delete('/files/${Uri.encodeComponent(id)}'));
+
+  Future<StorageUsage> storageUsage() => _json(dio.get('/me/storage')).then(StorageUsage.fromJson);
 }

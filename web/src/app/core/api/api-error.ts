@@ -64,6 +64,24 @@ export function messageFor(e: unknown): string {
     case 'payload-too-large':
     case 'blob-too-large':
       return 'This entry is too large to save.';
+    case 'note-limit':
+      return 'This vault has reached its maximum number of notes.';
+    case 'note-version-mismatch':
+      return 'This note was changed on another device. Close it and open it again to see the latest version.';
+    case 'file-limit':
+      return 'This vault has reached its maximum number of files.';
+    case 'file-too-large':
+      return 'This file is larger than the server accepts.';
+    case 'storage-quota-exceeded':
+      return 'Not enough storage left for this file. Delete files you no longer need.';
+    case 'too-many-pending-uploads':
+      return 'Too many uploads are still running. Wait for them to finish.';
+    case 'files-disabled':
+      return 'File storage is not set up on this server.';
+    case 'upload-size-mismatch':
+    case 'upload-interrupted':
+    case 'upload-incomplete':
+      return 'The upload did not finish. Please try again.';
     default:
       return err.status >= 500
         ? 'The server had a problem. Please try again.'

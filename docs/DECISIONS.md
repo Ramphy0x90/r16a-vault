@@ -187,3 +187,87 @@ Consequences: Existing usernames stay valid. Lowercasing the whole address merge
 Context: Users want to group credentials. Existing credentials must keep working untouched, and web, mobile and older clients must agree.
 Decision: A `folders` table holds one sealed name blob per folder, AAD `r16a-vault:folder:v1:{folderId}:name` (SPEC 3.5, 3.6.1). Credentials gain a nullable `folder_id` column, and null means no folder, which is where every existing credential stays. The link is a composite foreign key on `(user_id, folder_id)`, so a credential can only point at its owner's folder, and deleting a folder sets `folder_id` to null instead of deleting credentials. The server does that in the delete transaction after locking the folder row, because `on delete set null (folder_id)` needs PostgreSQL 15 and the schema must keep running on 13. Verified against `postgres:13` on 2026-11-14. Folders do not nest. Putting the folder id inside the encrypted meta blob was considered and rejected, because every move would re-seal the blob and an older client editing a credential would silently drop the field.
 Consequences: The server learns which credentials share a folder and how many folders exist, never their names (SPEC 2.4). Moving is a cheap update with no crypto. Clients without folder support, such as the browser extension, ignore `folderId` and still see every credential. New vectors cover the folder AAD in both clients and the RustCrypto checker. Once every deployment runs PostgreSQL 15, the foreign key can take over with `on delete set null (folder_id)` in a new migration.
+
+### 032 Secure notes as two sealed blobs with a version counter
+2026-12-12 · accepted (DOCUMENTS_SPEC 3.2, M7)
+Context: Recovery codes, keys and PINs need a home that is not a login, and two devices can edit one note.
+Decision: A note is a title blob and a body blob sealed with `vault_key` under AAD `r16a-vault:note:v1:{id}:{meta|secret}`, the credential pattern exactly. The list returns titles only and `GET /notes/{id}` returns the body. `PUT /notes/{id}` carries the version the client read and is refused with 409 when it changed. The body is capped at 30 000 bytes by the clients and 32 KiB of ciphertext by the server.
+Consequences: Bodies are decrypted only when a note is opened, and a stale device cannot silently overwrite a newer edit. Lists stay small. Notes have no rollback protection, like credentials.
+
+### 033 One random key per file, wrapped by the vault key
+2026-12-12 · accepted (DOCUMENTS_SPEC 3.3)
+Context: Encrypting every file directly with `vault_key` would tie all files to one key and make sharing one file impossible later.
+Decision: Each file gets a 32 byte key from the client CSPRNG. It is sealed with `vault_key` under AAD `r16a-vault:filekey:v1:{fileId}` (73 bytes, the wrapped vault key format) and stored with the row. File meta (name, type, size, description) is sealed with `vault_key` under `r16a-vault:file:v1:{fileId}:meta`, so the list needs no file key.
+Consequences: Losing one file key exposes one file. Sharing a file later means wrapping one key for the recipient. Change master password still re-wraps only the vault key.
+
+### 034 File content as libsodium secretstream in padded 64 KiB chunks
+2026-12-12 · accepted (DOCUMENTS_SPEC 3.5, M11)
+Context: Files are too large for one AEAD blob, and truncation, reordering and moving a stream between files must all fail.
+Decision: Content is `0x01 ‖ secretstream header ‖ chunks`, using `crypto_secretstream_xchacha20poly1305` with the file key. Every plaintext chunk is 64 KiB. The remainder is padded with `sodium_pad` into the last chunk, which carries `TAG_FINAL`, and every chunk carries the additional data `r16a-vault:file:v1:{fileId}:content`. Readers refuse a wrong version, any failed chunk, a non-message tag before the end, a missing FINAL, a short last chunk and trailing bytes. Vectors cover a three chunk file, an empty file, a stream without FINAL and six tamper cases, checked by vault-core, Flutter and `vector-verify` (dryoc, a pure Rust secretstream independent of libsodium).
+Consequences: Overhead is 17 bytes per chunk plus at most one chunk of padding, so a small file costs 64 KiB of quota. The server learns sizes only to 64 KiB. libsodium draws the header itself, so vectors are fixed by keeping the generated streams in `shared/vectors/` and implementations can only assert decryption byte for byte.
+
+### 035 File content streams through the backend
+2026-12-12 · accepted (DOCUMENTS_SPEC 6.2, 5.4)
+Context: Presigned URLs would expose Garage, need CORS, and let a client store more than it reserved.
+Decision: `PUT /files/{id}/content` and `GET /files/{id}/content` stream between the client and Garage through the backend, never collected in memory. The client declares the ciphertext size at creation, which reserves quota under the per user lock. The upload must send exactly that many bytes with `Content-Length`, the server counts them, and `complete` checks the stored length. Only these two routes get a larger body limit and a 300 s timeout.
+Consequences: One origin and one auth model, no CORS, Garage never reachable from outside. The backend carries the bandwidth, bounded by a per replica upload semaphore. Web uploads are encrypted into a ciphertext Blob first, because streaming request bodies do not work in Firefox and Safari and XHR is needed for progress.
+
+### 036 Object deletion through a queue fed by a row trigger
+2026-12-12 · accepted, deviates from the brief (DOCUMENTS_SPEC 6.5, X1, M1)
+Context: "Delete the object, then the row" leaves a row pointing at nothing if the process dies between the two, and has nowhere to remember objects of an account whose rows are already gone.
+Decision: An `after delete` trigger on `files` inserts the object key into `object_deletions` in the same transaction, on every path including credential and account cascades and an operator's SQL. The table has no foreign keys. A task deletes due objects every 30 seconds with exponential backoff up to an hour and never drops a row, and the request that deleted the file tries at once. An orphan sweep queues objects no row knows about.
+Consequences: No object can be forgotten, which matters for erasure under GDPR. Deletion is asynchronous by up to a minute when Garage is healthy. `TRUNCATE` bypasses row triggers, so `files` must never be truncated (OPERATING.md).
+
+### 037 Deleting a credential deletes its attachments
+2026-12-12 · accepted (DOCUMENTS_SPEC 6.6)
+Context: A file attached to a credential could be detached or deleted when the credential goes.
+Decision: The composite foreign key `(user_id, credential_id)` cascades, and the trigger queues the objects. New clients name the attachment count in the confirmation.
+Consequences: Removing an account's traces removes its contracts and scans too. An old client, or the extension, deletes attachments without being able to warn.
+
+### 038 Document limits, feature switch and readiness
+2026-12-12 · accepted (DOCUMENTS_SPEC 5.5, 5.6, M8, M10)
+Context: Storage abuse must be bounded per account, and an existing deployment must be able to upgrade before it has Garage.
+Decision: Defaults are 25 MiB per file (plaintext), 500 MiB of ciphertext per user, 1000 notes, 1000 files and 4 unfinished uploads per user, upload creation limited to a burst of 20 then one every 3 seconds per user, all configurable. Without any `R16A_S3_*` setting files are off, notes work, and `/auth/config` and `/me/storage` say so. A partial S3 group fails startup. With S3 configured, `/readyz` also needs the bucket to answer.
+Consequences: A replica that cannot reach Garage leaves the load balancer instead of failing uploads. Lowering the quota blocks new uploads and deletes nothing.
+
+### 039 aws-sdk-s3 on ring against Garage v1.0.1
+2026-12-12 · accepted (DOCUMENTS_SPEC 6.3, M4, M5)
+Context: The backend needs a streaming S3 client that keeps the static musl build and the single TLS stack.
+Decision: `aws-sdk-s3` 1.165.0 with default features off and `aws-smithy-http-client` with `rustls-ring`, so no `aws-lc-rs`. Path style addressing, payload signing off for the streamed body, request and response checksums only when required, because Garage v1 does not accept the SDK's default flexible checksums. Production runs Garage v1.0.1, outside the cluster. Compose runs the same version and a small idempotent init step (`deploy/compose/garage/garage-init.sh`) on the v1 admin API creates the layout, key and bucket.
+Consequences: `cargo deny` and the musl image build pass, and every file test runs against v1.0.1. The dependency tree is large. Follow-up: move production to Garage v2, where `garage server --single-node --default-bucket` replaces the init step. The v1.0.1 admin router takes `globalAlias`, not the `alias` its OpenAPI file documents.
+
+### 040 Previews by magic bytes, one CSP change
+2026-12-12 · accepted (DOCUMENTS_SPEC 8.4, X4)
+Context: A `blob:` document runs with the app's origin, so rendering a hostile HTML or SVG file in a frame would be cross site scripting into the vault. Chrome's own PDF viewer in a `blob:` frame is blocked by the inherited `object-src 'none'`.
+Decision: Only PNG, JPEG, GIF, WebP and PDF are previewed, decided from the decrypted bytes and never from the name or type in meta. Images use `<img>` with a `blob:` URL typed from the sniffed format, PDFs are drawn on canvas by pdf.js, everything else is download only, and downloads are always `application/octet-stream`. The CSP changes in one directive, `img-src 'self' data:` becomes `img-src 'self' data: blob:`. No `frame-src`, `object-src` or `script-src` change.
+Consequences: No document built from user content is ever loaded into the app. Verified in Chromium with the nginx CSP and Trusted Types, with no violation.
+
+### 041 pdf.js self-hosted, lazy and core only
+2026-12-12 · accepted (M3)
+Context: The PDF preview parses untrusted files inside the vault's origin.
+Decision: `pdfjs-dist` 6.5.438, which includes the CVE-2024-4367 fix from 4.2.67 and has no eval path left. It loads only when a preview opens, its worker is a bundled same origin `worker-*.js` passed to pdf.js as an explicit port so it never falls back to loading a script, and `isEvalSupported: false` is set explicitly in case a later build brings the option back. Only the canvas renderer runs, with `AnnotationMode.DISABLE`, `enableXfa: false` and fonts drawn as paths. Cmaps, standard fonts and the image decoder wasm are copied to `/assets/pdfjs/` at build time. The QuickJS scripting engine is not shipped.
+Consequences: About 450 kB of main thread code and 1.2 MB of worker load only for previews. PDF forms and scripts never run. The pdf.js copy in `public/assets/pdfjs/` is generated and git ignored.
+
+### 042 Mobile plaintext only in a private temp folder
+2026-12-12 · accepted (DOCUMENTS_SPEC 9.4)
+Context: Handing a file to another app or the share sheet requires a plaintext file on disk.
+Decision: Images and PDFs preview from memory. Exports go only to `<temporary directory>/zaltys-docs/`, private to the app and excluded from backups, and are deleted when the file screen closes, on every lock and at the next start. Ciphertext also passes through that folder during transfers. `file_picker`'s own cache copies are cleared after each upload, on lock and at start.
+Consequences: Plaintext stays on disk only while it is being handed over. The receiving app keeps its own copy, flash storage does not erase deleted data securely, and a killed app leaves the file until the next start or until the OS clears the cache. The UI says so.
+
+### 043 Egress NetworkPolicy for the backend
+2026-12-12 · accepted, amends 015 (M9)
+Context: Garage runs outside the cluster on 192.168.1.111 and 192.168.1.112 and should be reachable from the backend only through a narrow path.
+Decision: `deploy/k8s/networkpolicy.yaml` selects the backend pods and allows egress to cluster DNS, PostgreSQL in `r16a-databases` on 5432, and the two Garage addresses on the S3 port (3900 by default). Ingress stays open as before. Zaltys gets its own bucket and a key allowed only on it, created by the operator (OPERATING.md 9). CI applies the policy with the other manifests.
+Consequences: A compromised backend cannot reach other hosts. Turning on OIDC in Kubernetes needs a rule for the provider. The DNS rule assumes the standard `k8s-app: kube-dns` label in `kube-system`.
+
+### 044 pdfrx pinned to 2.4.8 by Flutter 3.44.6
+2026-12-12 · accepted (M6)
+Context: Mobile previews PDFs in memory with pdfrx, whose 3.x line needs Flutter 3.50 and Dart 3.14.
+Decision: Pin `pdfrx` 2.4.8, the newest release that supports Flutter 3.44.6. It bundles PDFium through `pdfium_dart`, whose build hook downloads the binary `chromium/7811` from `bblanchon/pdfium-binaries` on GitHub at build time without a pinned hash.
+Consequences: PDFium parses untrusted PDFs natively. The pin should be lifted with the next Flutter upgrade to pick up PDFium fixes. Release builds should vendor or hash check the PDFium download.
+
+### 045 Dependency hygiene found while adding files
+2026-12-12 · accepted
+Context: `cargo deny` failed on the committed lockfile with today's advisory database (serde_json, url, curve25519-dalek, and yanked serde and pin-project-lite), independent of the new crates.
+Decision: Patch updates of those crates, and `deny.toml` ignores RUSTSEC-2026-0543 (chrono is unmaintained, with no vulnerability) because `openidconnect` and `oauth2` still require it. The backend MSRV moves to 1.94.1, which the AWS crates need.
+Consequences: `cargo deny check` passes. Revisit the chrono entry when `openidconnect` drops it.

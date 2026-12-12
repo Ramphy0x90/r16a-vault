@@ -39,6 +39,11 @@ export const routes: Routes = [
           import('./credentials/credentials.page').then((m) => m.CredentialsPage),
       },
       {
+        path: 'documents',
+        title: 'Documents · Zaltys',
+        loadComponent: () => import('./documents/documents.page').then((m) => m.DocumentsPage),
+      },
+      {
         path: 'generator',
         title: 'Generator · Zaltys',
         loadComponent: () => import('./generator/generator.page').then((m) => m.GeneratorPage),

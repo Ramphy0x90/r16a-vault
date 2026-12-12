@@ -23,7 +23,7 @@ class HomeShell extends ConsumerWidget {
           bottomNavigationBar: NavigationBar(
             selectedIndex: shell.currentIndex,
             onDestinationSelected: (i) {
-              if (i == 3) {
+              if (i == 4) {
                 ref.read(sessionServiceProvider).lock();
               } else {
                 shell.goBranch(i, initialLocation: i == shell.currentIndex);
@@ -31,6 +31,11 @@ class HomeShell extends ConsumerWidget {
             },
             destinations: const [
               NavigationDestination(icon: TIcon(tabler.Key()), selectedIcon: TIcon(tabler.Key()), label: 'Vault'),
+              NavigationDestination(
+                icon: TIcon(tabler.Files()),
+                selectedIcon: TIcon(tabler.Files()),
+                label: 'Documents',
+              ),
               NavigationDestination(icon: TIcon(tabler.Wand()), selectedIcon: TIcon(tabler.Wand()), label: 'Generator'),
               NavigationDestination(
                 icon: TIcon(tabler.Settings()),

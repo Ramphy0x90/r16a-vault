@@ -7,7 +7,14 @@ use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
-use crate::{config::Config, crypto, error::AppError, http::rate_limit::IpRateLimiter, oidc::provider::Provider};
+use crate::{
+    config::Config,
+    crypto,
+    error::AppError,
+    http::rate_limit::{IpRateLimiter, UserRateLimiter},
+    oidc::provider::Provider,
+    storage::ObjectStore,
+};
 
 /// How long a request may wait for an Argon2 slot before it is refused as busy.
 const ARGON_QUEUE_WAIT: Duration = Duration::from_secs(2);
@@ -27,6 +34,12 @@ pub struct AppState {
     pub dummy_hash: Arc<String>,
     /// Present only when OIDC is enabled in the configuration.
     pub oidc: Option<Arc<Provider>>,
+    /// Object storage for file content. Absent means files are disabled.
+    pub store: Option<ObjectStore>,
+    /// Caps uploads streaming through this replica at once.
+    pub upload_permits: Arc<Semaphore>,
+    /// Upload creation and content requests per account.
+    pub upload_limiter: UserRateLimiter,
 }
 
 impl AppState {
@@ -38,7 +51,14 @@ impl AppState {
             Some(cfg) => Some(Arc::new(Provider::new(cfg, &config.public_url)?)),
             None => None,
         };
+        let store = config
+            .s3
+            .as_ref()
+            .map(|s3| ObjectStore::new(s3, config.documents.transfer_timeout));
         Ok(Self {
+            store,
+            upload_permits: Arc::new(Semaphore::new(config.documents.upload_concurrency)),
+            upload_limiter: UserRateLimiter::new(20, Duration::from_secs(3)),
             oidc,
             db,
             ip_limiter: IpRateLimiter::new(config.rate_limit_burst, config.rate_limit_period),

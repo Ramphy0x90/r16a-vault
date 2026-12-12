@@ -108,3 +108,64 @@ class SessionInfo {
   final String? client;
   final DateTime lastSeenAt;
 }
+
+class NoteRow {
+  NoteRow.fromJson(Map<String, dynamic> json)
+    : id = _field<String>(json, 'id'),
+      meta = _field<String>(json, 'meta'),
+      secret = json['secret'] is String ? json['secret'] as String : null,
+      version = _field<int>(json, 'version');
+
+  final String id;
+  final String meta;
+
+  /// Only present when one note is fetched. The list carries titles alone.
+  final String? secret;
+  final int version;
+}
+
+class FileRow {
+  FileRow.fromJson(Map<String, dynamic> json)
+    : id = _field<String>(json, 'id'),
+      meta = _field<String>(json, 'meta'),
+      wrappedKey = _field<String>(json, 'wrappedKey'),
+      size = _field<int>(json, 'size'),
+      credentialId = json['credentialId'] is String ? json['credentialId'] as String : null,
+      state = _field<String>(json, 'state');
+
+  final String id;
+  final String meta;
+  final String wrappedKey;
+
+  /// Ciphertext length in bytes.
+  final int size;
+  final String? credentialId;
+  final String state;
+
+  FileRow withCredential(String? id) => FileRow._(this.id, meta, wrappedKey, size, id, state);
+
+  FileRow._(this.id, this.meta, this.wrappedKey, this.size, this.credentialId, this.state);
+}
+
+class StorageUsage {
+  StorageUsage.fromJson(Map<String, dynamic> json)
+    : filesEnabled = json['filesEnabled'] == true,
+      bytesUsed = _field<int>(json, 'bytesUsed'),
+      bytesQuota = _field<int>(json, 'bytesQuota'),
+      maxFileBytes = _field<int>(json, 'maxFileBytes'),
+      fileCount = _field<int>(json, 'fileCount'),
+      maxFiles = _field<int>(json, 'maxFiles'),
+      noteCount = _field<int>(json, 'noteCount'),
+      maxNotes = _field<int>(json, 'maxNotes');
+
+  final bool filesEnabled;
+  final int bytesUsed;
+  final int bytesQuota;
+
+  /// Largest plaintext file the server accepts.
+  final int maxFileBytes;
+  final int fileCount;
+  final int maxFiles;
+  final int noteCount;
+  final int maxNotes;
+}

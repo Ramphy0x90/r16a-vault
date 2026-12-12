@@ -152,6 +152,8 @@ pub struct UnlockResponse {
 #[serde(rename_all = "camelCase")]
 pub struct AuthConfigResponse {
     pub registration_enabled: bool,
+    /// False when the server has no object storage, so clients hide the file UI.
+    pub files_enabled: bool,
     pub oidc_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oidc_display_name: Option<String>,

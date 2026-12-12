@@ -13,6 +13,7 @@ import { map } from 'rxjs';
 
 import { messageFor } from '../core/api/api-error';
 import { ToastService } from '../core/ui/toast.service';
+import { DocumentsStore } from '../documents/documents.store';
 import { GeneratedHandoff } from '../generator/generated-handoff';
 import { Dialog } from '../shared/dialog';
 import { Icon } from '../shared/icon';
@@ -445,6 +446,8 @@ export class CredentialsPage {
 
   constructor() {
     if (this.store.state() !== 'ready') void this.store.load();
+    // Attachments show on the credential detail. A failure here only hides them.
+    void inject(DocumentsStore).ensureLoaded();
     if (this.route.snapshot.queryParamMap.has('new')) {
       this.prefill.set(this.handoff.take());
       this.adding.set(true);

@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into notes (id, user_id, meta_ct, secret_ct) values ($1, $2, $3, $4)\n         on conflict (user_id, id) do nothing\n         returning id, meta_ct, secret_ct, version, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "meta_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "meta_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "secret_ct",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "secret_ct"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notes",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "100deb5f79f6bbf616c382de80f66f892e9375b1e1a0597aac0c2a6fd73279c6"
+}

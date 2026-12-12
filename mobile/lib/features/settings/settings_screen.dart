@@ -9,6 +9,7 @@ import '../../core/vault/vault_controller.dart';
 import '../auth/register_screen.dart' show minMasterPassword;
 import '../auth/widgets.dart';
 import 'sessions_section.dart';
+import 'storage_section.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -151,6 +152,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ],
             ),
+            const _Section(title: 'Storage', children: [StorageSection()]),
             _Section(
               title: 'Sessions',
               children: [

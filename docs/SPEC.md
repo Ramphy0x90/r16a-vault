@@ -14,7 +14,9 @@ This document is the source of truth for the build. Section 11 lists every place
 
 **Clients.** Angular web app (P0), Flutter mobile app (P1). Both use libsodium and share one crypto protocol, enforced by shared test vectors.
 
-**Non-goals for this build.** Sharing between users, organisations, attachments, export, import, browser extension, biometric unlock, account recovery. The design leaves room for export, QR import, biometric unlock and an extension (section 12).
+**Non-goals for this build.** Sharing between users, organisations, export, import, browser extension, biometric unlock, account recovery. The design leaves room for export, QR import, biometric unlock and an extension (section 12).
+
+**Document vault.** Secure notes and encrypted files, standalone or attached to a credential, are specified in [DOCUMENTS_SPEC.md](DOCUMENTS_SPEC.md), which extends this document. Its threat model additions, crypto design, data model, storage design and API are not repeated here.
 
 ---
 
@@ -55,7 +57,7 @@ This document is the source of truth for the build. Section 11 lists every place
 ### 2.4 Accepted residual risks (documented in README)
 
 - **No rollback or deletion protection.** The server can replay an older ciphertext of the *same* row or drop rows. Fixing this needs a signed vault manifest. Out of scope.
-- **Metadata leakage.** The server sees the number of credentials and folders, which credentials share a folder (never the folder's name), approximate blob sizes (so roughly the length of names and passwords), timestamps, IPs and user agents.
+- **Metadata leakage.** The server sees the number of credentials and folders, which credentials share a folder (never the folder's name), approximate blob sizes (so roughly the length of names and passwords), timestamps, IPs and user agents. For notes and files see DOCUMENTS_SPEC 2.3, including file sizes to 64 KiB and which credential a file is attached to.
 - **Memory hygiene.** JavaScript and Dart strings are immutable and garbage collected, so plaintext strings cannot be reliably zeroed. We zero every `Uint8Array` / `Uint8List` / libsodium `SecureKey` we own, drop references quickly, and keep secret blobs encrypted until needed. This is best effort, not a guarantee.
 - **Username enumeration via registration.** `POST /auth/register` must say "username taken". This is rate limited. Admins can disable open registration (`R16A_REGISTRATION_ENABLED=false`).
 - **Prelogin KDF params.** Unknown users get default params. If an operator later raises defaults, accounts with old params become distinguishable from unknown ones. Acceptable.
@@ -128,6 +130,10 @@ blob = version (1 B, 0x01) || nonce (24 B) || ciphertext || tag (16 B)
 | Credential meta | `r16a-vault:cred:v1:{credentialId}:meta` |
 | Credential secret | `r16a-vault:cred:v1:{credentialId}:secret` |
 | Folder name | `r16a-vault:folder:v1:{folderId}:name` |
+| Note meta and secret | `r16a-vault:note:v1:{noteId}:meta` / `:secret` (DOCUMENTS_SPEC 3.2) |
+| Wrapped file key | `r16a-vault:filekey:v1:{fileId}` (DOCUMENTS_SPEC 3.3) |
+| File meta | `r16a-vault:file:v1:{fileId}:meta` (DOCUMENTS_SPEC 3.4) |
+| File content, every secretstream chunk | `r16a-vault:file:v1:{fileId}:content` as additional data, key `file_key` (DOCUMENTS_SPEC 3.5) |
 
 `{credentialId}` and `{folderId}` are lowercase hyphenated UUID strings. The client generates it as UUIDv4 using the CSPRNG before encrypting. This binds every ciphertext to its row and field, so a server swapping `meta_ct` and `secret_ct`, or moving a blob to another row, is detected as a decryption failure. The client shows "This entry could not be decrypted" for such rows and never crashes the list.
 
@@ -169,9 +175,10 @@ Contents, each with hex inputs and hex outputs.
 3. Wrapped vault key with a fixed `wrap_key`, `vault_key` and nonce.
 4. Meta and secret blobs for a fixed credential id, `vault_key`, nonce and JSON plaintext, and a folder name blob for a fixed folder id.
 5. Negative cases that must fail to open (swapped AAD, a folder blob presented as credential meta and the reverse, wrong version byte, truncated blob).
-6. TOTP codes. RFC 6238 Appendix B vectors for SHA1, SHA256 and SHA512, plus a base32 normalisation case (lowercase with spaces) and an `otpauth://` URI case with 8 digits and 60 s period.
+6. Notes, wrapped file keys, file meta, and file content streams (multi-chunk, empty, without FINAL, plus tamper transformations) with their ciphertext in `shared/vectors/` (DOCUMENTS_SPEC 3.8). `vector-verify` opens the streams with dryoc, independent of libsodium.
+7. TOTP codes. RFC 6238 Appendix B vectors for SHA1, SHA256 and SHA512, plus a base32 normalisation case (lowercase with spaces) and an `otpauth://` URI case with 8 digits and 60 s period.
 
-Generation. A Node script (`shared/scripts/generate-vectors.mjs`) using `libsodium-wrappers-sumo` produces vectors 1 to 5. To avoid the web suite only agreeing with itself, the Argon2id, KDF and AEAD values are recomputed with independent RustCrypto implementations by `shared/tools/vector-verify`. TOTP vectors come from the RFC text. The Angular and Flutter suites both assert against this file.
+Generation. A Node script (`shared/scripts/generate-vectors.mjs`) using `libsodium-wrappers-sumo` produces vectors 1 to 6. To avoid the web suite only agreeing with itself, the Argon2id, KDF and AEAD values are recomputed with independent RustCrypto implementations by `shared/tools/vector-verify`. TOTP vectors come from the RFC text. The Angular and Flutter suites both assert against this file.
 
 ---
 
@@ -293,7 +300,9 @@ Base path `/api/v1`. JSON bodies use camelCase. Binary fields are standard base6
 | PUT | `/folders/{id}` | full session | `{name}` | 200 folder, 404 if not found or not owned |
 | DELETE | `/folders/{id}` | full session | none | 204, its credentials move to no folder, 404 if not found or not owned |
 
-`LoginResponse = {user: {id, username}, kdf, salt, wrappedVaultKey, token?}`, where `token` is present only for the bearer clients `mobile` and `extension`.
+`LoginResponse = {user: {id, username}, kdf, salt, wrappedVaultKey, token?}`, where `token` is present only for the bearer clients `mobile` and `extension`. `GET /auth/config` also returns `filesEnabled`.
+
+Notes (`/notes`), files (`/files`, `/files/{id}/content`, `/files/{id}/complete`, `/files/{id}/credential`), a credential's attachments (`GET /credentials/{id}/files`) and storage usage (`GET /me/storage`) are in DOCUMENTS_SPEC 5. Deleting a credential also deletes its attachments.
 
 Credential rules. `id` must be a valid UUID. Blobs must decode, be 41 to 8192 bytes, and start with 0x01. A duplicate `id` returns 409. Every query includes `WHERE user_id = $session_user`. Maximum 5000 credentials per user (413) to bound storage abuse.
 
@@ -360,6 +369,8 @@ create table folders (
   updated_at  timestamptz not null default now(),
   primary key (user_id, id)
 );
+
+-- notes, files and object_deletions (migration 0006): DOCUMENTS_SPEC 4
 
 -- added, see section 11
 create table login_throttle (
@@ -477,7 +488,7 @@ web/src/app/
 
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-$csp_nonce' 'wasm-unsafe-eval';
-  style-src 'self' 'nonce-$csp_nonce'; img-src 'self' data:; font-src 'self';
+  style-src 'self' 'nonce-$csp_nonce'; img-src 'self' data: blob:; font-src 'self';
   connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self';
   form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script';
   trusted-types angular angular#bundler default
@@ -676,6 +687,15 @@ As in the brief section 9.2, specifically:
 | R11 | nginx logs keep only the client network and no user agent, compose rotates logs, `R16A_PRIVACY_URL` links a privacy notice, licences and the EFF attribution ship with both apps. | Data minimisation and licence obligations. |
 | R13 | Browser extension (`extension/`), shared `packages/vault-core` and `packages/design-tokens`, client kind `extension`, `sessions.client`, CSRF extension origins, extension OIDC redirects. Full design in `docs/EXTENSION_SPEC.md`, decisions 019 to 028. | A third client without copying crypto or weakening web cookie protection. |
 | R12 | Mobile OIDC callback moved from the `r16avault://` scheme to a verified https link on the public origin. | Any app could register the scheme, start a flow with its own verifier and receive the code when the provider signs in silently. |
+
+### 11.4 Document vault (2026-12-12)
+
+| # | Change | Reason |
+|---|---|---|
+| D30 | Secure notes and encrypted files, standalone or attached to a credential, on backend, web and mobile. Full design in [DOCUMENTS_SPEC.md](DOCUMENTS_SPEC.md), decisions 032 to 045. | The vault holds more than logins. |
+| D31 | Object storage (Garage) beside PostgreSQL, optional. Without it files are off and notes work. | File content does not belong in the database. |
+| D32 | Web CSP `img-src` gains `blob:` for image previews. Nothing else changes. | Previews show decrypted images from memory (decision 040). |
+| D33 | The backend gets an egress NetworkPolicy, amending D29's simplified setup. | Garage is reachable only from the backend (decision 043). |
 
 ## 12. Future features, kept possible
 

@@ -1,6 +1,6 @@
 # Local development building blocks. Pick what runs in Docker, run the rest natively.
 #
-#   docker compose -f docker-compose.dev.yml up -d                     PostgreSQL only
+#   docker compose -f docker-compose.dev.yml up -d                     PostgreSQL and Garage
 #   docker compose -f docker-compose.dev.yml --profile backend up -d   plus the backend on :8081
 #   docker compose -f docker-compose.dev.yml --profile web up -d       plus the web app on :8080
 #
@@ -19,6 +19,10 @@ x-backend-env: &backend-env
   R16A_DEV_INSECURE_COOKIE: "true"
   R16A_PRELOGIN_SECRET: dev-only-prelogin-secret-0123456789abcdef
   R16A_AUTH_PEPPER: dev-only-auth-pepper-0123456789abcdefghij
+  R16A_S3_ENDPOINT: http://garage:3900
+  R16A_S3_BUCKET: zaltys
+  R16A_S3_ACCESS_KEY_ID: &dev-s3-key-id GK5d1c0e8f2a7b3946c1d8e0f2
+  R16A_S3_SECRET_ACCESS_KEY: &dev-s3-secret 8c3f1a9e5b7d2046e1f8a3c5b9d7e2f40a6c8e1b3d5f7a9c2e4b6d8f0a1c3e5b
   R16A_LOG_FORMAT: pretty
   RUST_LOG: info,sqlx=warn
 
@@ -49,6 +53,50 @@ services:
       timeout: 3s
       retries: 30
 
+  # Garage v1, the version production runs. Plain HTTP on loopback only. The S3 API on 3900
+  # serves `cargo run` and the backend tests, the admin API on 3903 is used by garage-init.
+  garage:
+    <<: *logging
+    image: dxflrs/garage:v1.0.1@sha256:a5706cf1f3d7b349ac5133ec59ad8181b709270b75e5f2fa7b3e1a5c07d67137
+    environment:
+      GARAGE_RPC_SECRET: 3f1e5d7c9b2a4f6e8d0c1b3a5e7f9d2c4b6a8e0f1d3c5b7a9e2f4d6c8b0a1e3f
+      GARAGE_ADMIN_TOKEN: &dev-garage-admin dev-only-garage-admin-token-5f2c9e1a7d3b8046
+    ports:
+      - "127.0.0.1:${R16A_DEV_S3_PORT:-3900}:3900"
+      - "127.0.0.1:3903:3903"
+    volumes:
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta-dev:/var/lib/garage/meta
+      - garage-data-dev:/var/lib/garage/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  garage-init:
+    <<: *logging
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    entrypoint: ["/bin/sh", "/garage-init.sh"]
+    environment:
+      GARAGE_ADMIN_TOKEN: *dev-garage-admin
+      S3_ACCESS_KEY_ID: *dev-s3-key-id
+      S3_SECRET_ACCESS_KEY: *dev-s3-secret
+      S3_BUCKET: zaltys
+    volumes:
+      - ./garage/garage-init.sh:/garage-init.sh:ro
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      garage:
+        condition: service_healthy
+    restart: "no"
+
   migrate:
     <<: *logging
     profiles: [backend]
@@ -70,6 +118,8 @@ services:
       - "127.0.0.1:8081:8081"
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      garage-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/r16a-vault-backend", "healthcheck"]
@@ -96,3 +146,5 @@ services:
 
 volumes:
   pgdata-dev: {}
+  garage-meta-dev: {}
+  garage-data-dev: {}

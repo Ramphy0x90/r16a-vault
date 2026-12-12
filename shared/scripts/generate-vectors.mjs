@@ -5,8 +5,8 @@
 // TOTP values are computed with Node's own HMAC and asserted against RFC 6238 Appendix B.
 // Inputs are fixed so the output is byte for byte reproducible.
 
-import { createHmac } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { createHash, createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sodiumModule from 'libsodium-wrappers-sumo';
@@ -25,6 +25,12 @@ const VERSION = 0x01;
 const VK_AAD = 'r16a-vault:vk:v1';
 const credAad = (id, field) => `r16a-vault:cred:v1:${id}:${field}`;
 const folderAad = (id) => `r16a-vault:folder:v1:${id}:name`;
+const noteAad = (id, field) => `r16a-vault:note:v1:${id}:${field}`;
+const fileKeyAad = (id) => `r16a-vault:filekey:v1:${id}`;
+const fileMetaAad = (id) => `r16a-vault:file:v1:${id}:meta`;
+const fileContentAd = (id) => `r16a-vault:file:v1:${id}:content`;
+const CHUNK = 65536;
+const CHUNK_CT = CHUNK + 17;
 
 function deriveMaster(password, salt) {
   return sodium.crypto_pwhash(
@@ -132,6 +138,104 @@ for (const n of negative) {
 if (new TextDecoder().decode(open(vaultKey, folderBlob, folderAad(folderId))) !== folderJson) throw new Error('folder roundtrip failed');
 if (new TextDecoder().decode(open(vaultKey, metaBlob, credAad(credentialId, 'meta'))) !== metaJson) throw new Error('roundtrip failed');
 
+// Notes and files (docs/DOCUMENTS_SPEC.md section 3).
+const noteId = '0192f6c8-9e41-4c3b-a7d2-6f1b3c8e5a42';
+const noteMetaJson = JSON.stringify({ title: 'Recovery codes 🔐' });
+const noteSecretJson = JSON.stringify({ body: 'abcd-efgh\nijkl-mnop\nÄÖÜ 1234' });
+const noteMetaNonce = pattern(24, 130);
+const noteSecretNonce = pattern(24, 150);
+const noteMetaBlob = seal(vaultKey, utf8(noteMetaJson), noteAad(noteId, 'meta'), noteMetaNonce);
+const noteSecretBlob = seal(vaultKey, utf8(noteSecretJson), noteAad(noteId, 'secret'), noteSecretNonce);
+
+const fileId = '0192f6c8-a5b7-4d2e-9f13-7a2c4e6b8d53';
+const fileKey = pattern(32, 170);
+const fileKeyNonce = pattern(24, 190);
+const wrappedFileKey = seal(vaultKey, fileKey, fileKeyAad(fileId), fileKeyNonce);
+const fileMetaJson = JSON.stringify({ name: 'Vertrag Bank.pdf', type: 'application/pdf', size: 2 * CHUNK + 1000, description: 'Signed 2026' });
+const fileMetaNonce = pattern(24, 210);
+const fileMetaBlob = seal(vaultKey, utf8(fileMetaJson), fileMetaAad(fileId), fileMetaNonce);
+
+for (const n of [
+  { name: 'note-meta-with-secret-aad', blobHex: hex(noteMetaBlob), aad: noteAad(noteId, 'secret') },
+  { name: 'note-meta-as-credential-meta', blobHex: hex(noteMetaBlob), aad: credAad(noteId, 'meta') },
+  { name: 'credential-meta-as-note-meta', blobHex: hex(metaBlob), aad: noteAad(credentialId, 'meta') },
+  { name: 'file-meta-as-note-meta', blobHex: hex(fileMetaBlob), aad: noteAad(fileId, 'meta') },
+  { name: 'file-meta-under-other-file', blobHex: hex(fileMetaBlob), aad: fileMetaAad(noteId) },
+  { name: 'file-key-as-vault-key', blobHex: hex(wrappedFileKey), aad: VK_AAD },
+  { name: 'file-key-under-other-file', blobHex: hex(wrappedFileKey), aad: fileKeyAad(noteId) },
+]) negative.push(n);
+for (const n of negative) {
+  let opened = true;
+  try {
+    open(vaultKey, fromHex(n.blobHex), n.aad);
+  } catch {
+    opened = false;
+  }
+  if (opened) throw new Error(`negative case ${n.name} unexpectedly opened`);
+}
+
+// File content. libsodium draws the secretstream header itself, so a stream is generated
+// once and then reused, which keeps the vectors fixed. Delete the .bin files to regenerate.
+const contentPlain = (len) => Uint8Array.from({ length: len }, (_, i) => (i * 31 + 7) & 0xff);
+function encryptStream(key, id, plain, finalTag) {
+  const { state, header } = sodium.crypto_secretstream_xchacha20poly1305_init_push(key);
+  const ad = utf8(fileContentAd(id));
+  const parts = [Uint8Array.of(VERSION), header];
+  const full = Math.floor(plain.length / CHUNK);
+  for (let i = 0; i < full; i++) {
+    parts.push(sodium.crypto_secretstream_xchacha20poly1305_push(state, plain.subarray(i * CHUNK, (i + 1) * CHUNK), ad, sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE));
+  }
+  const last = sodium.pad(plain.subarray(full * CHUNK), CHUNK);
+  parts.push(sodium.crypto_secretstream_xchacha20poly1305_push(state, last, ad, finalTag));
+  return Buffer.concat(parts);
+}
+function decryptStream(key, id, ct) {
+  if (ct[0] !== VERSION || (ct.length - 25) % CHUNK_CT !== 0 || ct.length < 25 + CHUNK_CT) throw new Error('bad stream shape');
+  const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(ct.subarray(1, 25), key);
+  const ad = utf8(fileContentAd(id));
+  const out = [];
+  const n = (ct.length - 25) / CHUNK_CT;
+  for (let i = 0; i < n; i++) {
+    const r = sodium.crypto_secretstream_xchacha20poly1305_pull(state, ct.subarray(25 + i * CHUNK_CT, 25 + (i + 1) * CHUNK_CT), ad);
+    if (!r) throw new Error('chunk failed');
+    const isLast = i === n - 1;
+    const want = isLast ? sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL : sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE;
+    if (r.tag !== want) throw new Error('bad tag');
+    out.push(isLast ? sodium.unpad(r.message, CHUNK) : r.message);
+  }
+  return Buffer.concat(out);
+}
+const binDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'vectors');
+mkdirSync(binDir, { recursive: true });
+const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+function streamVector(file, plainLen, finalTag, mustOpen) {
+  const path = join(binDir, file);
+  if (!existsSync(path)) writeFileSync(path, encryptStream(fileKey, fileId, contentPlain(plainLen), finalTag));
+  const ct = new Uint8Array(readFileSync(path));
+  if (ct.length !== 25 + CHUNK_CT * (Math.floor(plainLen / CHUNK) + 1)) throw new Error(`${file} has the wrong length`);
+  let plain = null;
+  try {
+    plain = decryptStream(fileKey, fileId, ct);
+  } catch {
+    plain = null;
+  }
+  if (mustOpen && (plain === null || sha256(plain) !== sha256(contentPlain(plainLen)))) throw new Error(`${file} does not open`);
+  if (!mustOpen && plain !== null) throw new Error(`${file} unexpectedly opened`);
+  return { file: `vectors/${file}`, plaintextLength: plainLen, plaintextSha256Hex: sha256(contentPlain(plainLen)), ciphertextLength: ct.length, ciphertextSha256Hex: sha256(ct), headerHex: hex(ct.subarray(1, 25)) };
+}
+const fileContent = {
+  fileKeyHex: hex(fileKey),
+  fileId,
+  ad: fileContentAd(fileId),
+  chunkBytes: CHUNK,
+  chunkCiphertextBytes: CHUNK_CT,
+  plaintextRule: 'byte[i] = (i * 31 + 7) mod 256',
+  multiChunk: streamVector('file-content-v1.bin', 2 * CHUNK + 1000, sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL, true),
+  empty: streamVector('file-content-empty-v1.bin', 0, sodium.crypto_secretstream_xchacha20poly1305_TAG_FINAL, true),
+  noFinal: streamVector('file-content-nofinal-v1.bin', 1000, sodium.crypto_secretstream_xchacha20poly1305_TAG_MESSAGE, false),
+  negativeTransforms: ['drop-last-chunk', 'drop-last-byte', 'append-byte', 'swap-chunks-0-1', 'wrong-file-id', 'version-0x02'],
+};
+
 // TOTP per RFC 6238 with a plain HMAC implementation, independent of any OTP library.
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function base32(bytes) {
@@ -196,7 +300,7 @@ totpCases.push({
 
 const vectors = {
   description: 'Fixed inputs and expected outputs for the r16a-vault client crypto protocol (docs/SPEC.md section 3). Generated by shared/scripts/generate-vectors.mjs, verified independently by shared/tools/vector-verify. Do not edit by hand.',
-  version: 1,
+  version: 2,
   libsodiumVersion: sodium.SODIUM_VERSION_STRING,
   constants: {
     blobVersion: VERSION,
@@ -205,6 +309,11 @@ const vectors = {
     vaultKeyAad: VK_AAD,
     credentialAadTemplate: 'r16a-vault:cred:v1:{credentialId}:{field}',
     folderAadTemplate: 'r16a-vault:folder:v1:{folderId}:name',
+    noteAadTemplate: 'r16a-vault:note:v1:{noteId}:{field}',
+    fileKeyAadTemplate: 'r16a-vault:filekey:v1:{fileId}',
+    fileMetaAadTemplate: 'r16a-vault:file:v1:{fileId}:meta',
+    fileContentAdTemplate: 'r16a-vault:file:v1:{fileId}:content',
+    fileContentVersion: VERSION,
     authContext: 'r16aauth',
     authSubkeyId: 1,
     wrapContext: 'r16awrap',
@@ -220,6 +329,15 @@ const vectors = {
     secret: { plaintext: secretJson, aad: credAad(credentialId, 'secret'), nonceHex: hex(secretNonce), blobHex: hex(secretBlob) },
   },
   folder: { vaultKeyHex: hex(vaultKey), folderId, plaintext: folderJson, aad: folderAad(folderId), nonceHex: hex(folderNonce), blobHex: hex(folderBlob) },
+  note: {
+    vaultKeyHex: hex(vaultKey),
+    noteId,
+    meta: { plaintext: noteMetaJson, aad: noteAad(noteId, 'meta'), nonceHex: hex(noteMetaNonce), blobHex: hex(noteMetaBlob) },
+    secret: { plaintext: noteSecretJson, aad: noteAad(noteId, 'secret'), nonceHex: hex(noteSecretNonce), blobHex: hex(noteSecretBlob) },
+  },
+  fileKey: { vaultKeyHex: hex(vaultKey), fileId, fileKeyHex: hex(fileKey), aad: fileKeyAad(fileId), nonceHex: hex(fileKeyNonce), blobHex: hex(wrappedFileKey) },
+  fileMeta: { vaultKeyHex: hex(vaultKey), fileId, plaintext: fileMetaJson, aad: fileMetaAad(fileId), nonceHex: hex(fileMetaNonce), blobHex: hex(fileMetaBlob) },
+  fileContent,
   negative: { vaultKeyHex: hex(vaultKey), cases: negative },
   totp: totpCases,
 };

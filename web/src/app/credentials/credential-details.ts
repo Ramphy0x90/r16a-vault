@@ -20,6 +20,8 @@ import { VaultSessionStore } from '../core/vault/vault-session.store';
 import { Avatar } from '../shared/avatar';
 import { Dialog } from '../shared/dialog';
 import { Icon } from '../shared/icon';
+import { AttachmentsPanel } from '../documents/attachments-panel';
+import { DocumentsStore } from '../documents/documents.store';
 import { CopyButton } from './copy-button';
 import { CredentialsStore } from './credentials.store';
 import { SecretField } from './secret-field';
@@ -40,7 +42,7 @@ type CopyTarget = 'username' | 'password' | 'code';
 @Component({
   selector: 'app-credential-details',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SecretField, TotpDisplay, Icon, Dialog, Avatar, CopyButton],
+  imports: [SecretField, TotpDisplay, Icon, Dialog, Avatar, CopyButton, AttachmentsPanel],
   template: `
     <header class="head">
       <app-avatar [name]="meta().name" [size]="44" />
@@ -125,6 +127,10 @@ type CopyTarget = 'username' | 'password' | 'code';
       }
     </div>
 
+    @if (documents.filesEnabled()) {
+      <app-attachments-panel [credentialId]="credentialId()" [credentialName]="meta().name" />
+    }
+
     @if (error()) {
       <p class="alert alert-error" role="alert">
         <app-icon name="alert-circle" [size]="16" /><span>{{ error() }}</span>
@@ -138,7 +144,7 @@ type CopyTarget = 'username' | 'password' | 'code';
 
     <app-dialog
       heading="Delete credential?"
-      [description]="'Delete ' + meta().name + '? This cannot be undone.'"
+      [description]="deleteText()"
       [width]="420"
       [open]="confirming()"
       (closed)="confirming.set(false)"
@@ -250,6 +256,7 @@ export class CredentialDetails {
   private readonly store = inject(CredentialsStore);
   private readonly clipboard = inject(ClipboardService);
   private readonly toast = inject(ToastService);
+  protected readonly documents = inject(DocumentsStore);
 
   readonly credentialId = input.required<string>();
   readonly meta = input.required<CredentialMeta>();
@@ -268,6 +275,17 @@ export class CredentialDetails {
   protected readonly copied = signal<CopyTarget | null>(null);
 
   protected readonly host = computed(() => hostOf(this.meta().url));
+  /** The server deletes attachments with their credential, so the confirmation says so. */
+  protected readonly deleteText = computed(() => {
+    const n = this.documents.attachmentsOf(this.credentialId()).length;
+    const also =
+      n === 0
+        ? ''
+        : n === 1
+          ? ' Its attachment is deleted too.'
+          : ` Its ${n} attachments are deleted too.`;
+    return `Delete ${this.meta().name}?${also} This cannot be undone.`;
+  });
   protected readonly code = computed(() => {
     const t = this.totp();
     return t ? totpCode(t, this.now()) : '';
@@ -399,6 +417,7 @@ export class CredentialDetails {
     try {
       const name = this.meta().name;
       await this.store.remove(this.credentialId());
+      this.documents.forgetAttachmentsOf(this.credentialId());
       this.confirming.set(false);
       this.toast.show(`${name} was deleted.`, 'success');
       this.deleted.emit();

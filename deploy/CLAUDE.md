@@ -12,24 +12,26 @@ How Zaltys runs outside a developer machine. `compose/` is for local and single-
 
 ## Compose
 
-- `docker-compose.yml` is prod-like. Services are `db` (`postgres:18`, roles created by `init-roles.sh` on first start), `migrate` (one-shot, owner role), `backend` and `web` on `127.0.0.1:${R16A_HTTP_PORT:-8080}`. The web container has the pinned IP `10.89.0.10`, the only peer the backend trusts for `X-Forwarded-For`. Logs rotate at 10 MB, 3 files.
-- `.env` keys are `POSTGRES_PASSWORD`, `R16A_OWNER_PASSWORD`, `R16A_APP_PASSWORD`, `R16A_PRELOGIN_SECRET`, `R16A_AUTH_PEPPER`, `R16A_PUBLIC_URL`, `R16A_HTTP_PORT`, `R16A_DEV_INSECURE_COOKIE` and `R16A_REGISTRATION_ENABLED`.
-- `docker-compose.dev.yml` always starts `db` on `127.0.0.1:5432` with throwaway credentials. Profile `backend` adds the backend on 8081, and profile `web` adds nginx on host networking at `127.0.0.1:8080`, proxying to `127.0.0.1:8081`.
+- `docker-compose.yml` is prod-like. Services are `db` (`postgres:18`, roles created by `init-roles.sh` on first start), `garage` (`dxflrs/garage:v1.0.1`, the production version, on the internal `storage` network with no published port), `garage-init` (one-shot `curlimages/curl` running `garage/garage-init.sh` against the v1 admin API to assign the node, import the key and create the bucket, idempotent), `migrate` (one-shot, owner role), `backend` and `web` on `127.0.0.1:${R16A_HTTP_PORT:-8080}`. The web container has the pinned IP `10.89.0.10`, the only peer the backend trusts for `X-Forwarded-For`. Logs rotate at 10 MB, 3 files.
+- `.env` keys are `POSTGRES_PASSWORD`, `R16A_OWNER_PASSWORD`, `R16A_APP_PASSWORD`, `R16A_PRELOGIN_SECRET`, `R16A_AUTH_PEPPER`, `R16A_PUBLIC_URL`, `R16A_HTTP_PORT`, `R16A_DEV_INSECURE_COOKIE`, `R16A_REGISTRATION_ENABLED`, `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`, `R16A_S3_ACCESS_KEY_ID`, `R16A_S3_SECRET_ACCESS_KEY`, `R16A_S3_BUCKET`, `R16A_FILE_MAX_BYTES` and `R16A_STORAGE_QUOTA_BYTES`.
+- Garage runs as root in a scratch image, like the stock `db`, but with a read-only root filesystem, no capabilities and no new privileges. Its secrets come from the environment, `garage/garage.toml` holds none. Its healthcheck is `/garage status`, because the image has no shell or curl.
+- `docker-compose.dev.yml` always starts `db` on `127.0.0.1:5432` and Garage on `127.0.0.1:3900` (admin API on 3903) with throwaway credentials. The backend tests use that Garage. Profile `backend` adds the backend on 8081, and profile `web` adds nginx on host networking at `127.0.0.1:8080`, proxying to `127.0.0.1:8081`.
 
 ## Kubernetes
 
 - Namespace `r16a-vault`. `backend.yaml` (Deployment with a `migrate` init container, Service on 8081), `web.yaml` (Deployment, Service on 8080), `ingress.yaml` (Traefik `websecure`, cert-manager `letsencrypt-prod`, host `zaltys.app`, `/api` to the backend and `/` to web).
 - The database is the shared PostgreSQL 15 in `r16a-databases` (Service `postgres`, StatefulSet `postgres`). `provision.sql` creates database `r16a_vault` with roles `r16a_vault_owner` and `r16a_vault_app`, once, by hand.
-- Secret `r16a-vault-secret` has keys `DATABASE_URL`, `MIGRATE_DATABASE_URL`, `PRELOGIN_SECRET` and `AUTH_PEPPER`. Only the init container receives `MIGRATE_DATABASE_URL`. The image pull secret is `registry-r16a-vault`.
+- Secret `r16a-vault-secret` has keys `DATABASE_URL`, `MIGRATE_DATABASE_URL`, `PRELOGIN_SECRET`, `AUTH_PEPPER`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Production Garage v1.0.1 runs outside the cluster on 192.168.1.111 and 192.168.1.112, with a bucket and key of Zaltys's own (OPERATING.md 9). Only the init container receives `MIGRATE_DATABASE_URL`. The image pull secret is `registry-r16a-vault`.
 - The web Deployment carries `R16A_ANDROID_CERT_FINGERPRINTS` and `R16A_APPLE_APP_IDS`, which feed `/.well-known/assetlinks.json` and `apple-app-site-association` for mobile SSO. Empty values mean mobile SSO fails safely.
-- The backend trusts private ranges and Cloudflare's published ranges in `R16A_TRUSTED_PROXY_CIDRS`. There is no NetworkPolicy, matching the rest of the cluster (SPEC R5).
+- The backend trusts private ranges and Cloudflare's published ranges in `R16A_TRUSTED_PROXY_CIDRS`.
+- `networkpolicy.yaml` is the only NetworkPolicy (decision 043, amending 015). It limits backend egress to cluster DNS, PostgreSQL in `r16a-databases` and the two Garage IPs on port 3900. Ingress is not restricted. Enabling OIDC in the cluster needs an egress rule for the provider.
 
 ## How images get built and deployed
 
 The web image builds from the repo root workspace. `web/Dockerfile` copies every workspace manifest (`npm ci` checks them all against the lockfile) and installs with `--workspace web`, so the extension's build tools stay out of the image. A new workspace needs its `package.json` copied there too.
 
 
-`.github/workflows/deploy.yaml` runs on push to `main`, except changes limited to `mobile/`, `docs/` or Markdown, on a self-hosted runner. Jobs `test-backend` (clippy and tests on a throwaway `postgres:15`), `test-web` (shared packages and web), `test-extension` (does not gate the deploy) and `security` (cargo deny, npm audit, OWASP Dependency-Check, Trivy filesystem scan) run in parallel. `build-and-deploy` then builds both images tagged with the commit SHA and `latest`, scans them with Trivy (HIGH and CRITICAL with a fix fail the run), pushes to `registry.r16a.cloud`, sets the SHA in the manifests, applies the three manifests by name and waits for both rollouts. Re-runs restart the deployments, since the image tag is unchanged. Third-party actions are pinned by commit SHA.
+`.github/workflows/deploy.yaml` runs on push to `main`, except changes limited to `mobile/`, `docs/` or Markdown, on a self-hosted runner. Jobs `test-backend` (clippy and tests on a throwaway `postgres:15`), `test-web` (shared packages and web), `test-extension` (does not gate the deploy) and `security` (cargo deny, npm audit, OWASP Dependency-Check, Trivy filesystem scan) run in parallel. `test-backend` also starts a throwaway Garage v1.0.1 with per-run keys and the compose init script. `build-and-deploy` then builds both images tagged with the commit SHA and `latest`, scans them with Trivy (HIGH and CRITICAL with a fix fail the run), pushes to `registry.r16a.cloud`, sets the SHA in the manifests, applies the four manifests by name and waits for both rollouts. Re-runs restart the deployments, since the image tag is unchanged. Third-party actions are pinned by commit SHA.
 
 ## Gotchas
 

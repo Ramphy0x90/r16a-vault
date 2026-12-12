@@ -117,6 +117,7 @@ async fn serve(config: Config) -> Result<(), String> {
     let bind = config.bind;
     let state = AppState::new(pool, config).map_err(|e| format!("state init failed {e}"))?;
     sessions::cleanup::spawn(state.clone());
+    r16a_vault_backend::files::tasks::spawn(state.clone());
     prefetch_oidc(&state);
 
     let listener = tokio::net::TcpListener::bind(bind)

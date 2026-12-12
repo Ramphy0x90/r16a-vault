@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into object_deletions (object_key) values ($1) on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6efbd4116e76e10dc0a5ec5d5391d7836d35ed23e21bb1632b6b39c20c1725a3"
+}

@@ -34,6 +34,7 @@ pub async fn run_once(state: &AppState) {
     );
     state.ip_limiter.prune();
     state.prelogin_limiter.prune();
+    state.upload_limiter.prune();
 }
 
 fn report(what: &str, result: sqlx::Result<u64>) {

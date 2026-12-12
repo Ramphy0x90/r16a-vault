@@ -11,6 +11,9 @@ ignore = [
   # The server only verifies provider signatures with public keys and never holds an RSA
   # private key, so the vulnerable code path is unreachable. Revisit when rsa 0.10 ships.
   { id = "RUSTSEC-2023-0071", reason = "only RSA public key verification is used" },
+  # chrono is marked unmaintained, with no vulnerability. openidconnect and oauth2 require it
+  # and have no release without it. Revisit when they move to time or jiff.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained only, required by openidconnect" },
 ]
 
 [licenses]

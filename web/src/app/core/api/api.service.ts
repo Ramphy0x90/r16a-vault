@@ -8,7 +8,11 @@ import type {
   AuthConfig,
   SessionDto,
   CredentialDto,
+  FileDto,
   FolderDto,
+  NoteDto,
+  NoteSummaryDto,
+  StorageUsage,
   LoginResponse,
   MeResponse,
   PreloginResponse,
@@ -142,5 +146,65 @@ export class ApiService {
 
   deleteCredential(id: string): Promise<unknown> {
     return this.call(this.http.delete(`${BASE}/credentials/${encodeURIComponent(id)}`));
+  }
+
+  listNotes(): Promise<NoteSummaryDto[]> {
+    return this.call(this.http.get<NoteSummaryDto[]>(`${BASE}/notes`));
+  }
+
+  getNote(id: string): Promise<NoteDto> {
+    return this.call(this.http.get<NoteDto>(`${BASE}/notes/${encodeURIComponent(id)}`));
+  }
+
+  createNote(body: { id: string; meta: string; secret: string }): Promise<NoteDto> {
+    return this.call(this.http.post<NoteDto>(`${BASE}/notes`, body));
+  }
+
+  /** Refused with 409 when someone else saved the note since `version` was read. */
+  updateNote(
+    id: string,
+    body: { meta: string; secret: string; version: number },
+  ): Promise<NoteDto> {
+    return this.call(this.http.put<NoteDto>(`${BASE}/notes/${encodeURIComponent(id)}`, body));
+  }
+
+  deleteNote(id: string): Promise<unknown> {
+    return this.call(this.http.delete(`${BASE}/notes/${encodeURIComponent(id)}`));
+  }
+
+  listFiles(): Promise<FileDto[]> {
+    return this.call(this.http.get<FileDto[]>(`${BASE}/files`));
+  }
+
+  createFile(body: {
+    id: string;
+    meta: string;
+    wrappedKey: string;
+    size: number;
+    credentialId: string | null;
+  }): Promise<FileDto> {
+    return this.call(this.http.post<FileDto>(`${BASE}/files`, body));
+  }
+
+  completeFile(id: string): Promise<FileDto> {
+    return this.call(
+      this.http.post<FileDto>(`${BASE}/files/${encodeURIComponent(id)}/complete`, null),
+    );
+  }
+
+  attachFile(id: string, credentialId: string | null): Promise<FileDto> {
+    return this.call(
+      this.http.put<FileDto>(`${BASE}/files/${encodeURIComponent(id)}/credential`, {
+        credentialId,
+      }),
+    );
+  }
+
+  deleteFile(id: string): Promise<unknown> {
+    return this.call(this.http.delete(`${BASE}/files/${encodeURIComponent(id)}`));
+  }
+
+  storageUsage(): Promise<StorageUsage> {
+    return this.call(this.http.get<StorageUsage>(`${BASE}/me/storage`));
   }
 }

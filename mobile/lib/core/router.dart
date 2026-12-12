@@ -7,6 +7,9 @@ import '../features/auth/register_screen.dart';
 import '../features/auth/unlock_screen.dart';
 import '../features/credentials/add_credential_screen.dart';
 import '../features/credentials/credentials_screen.dart';
+import '../features/documents/documents_screen.dart';
+import '../features/documents/file_screen.dart';
+import '../features/documents/note_screen.dart';
 import '../features/generator/generator_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/shell/home_shell.dart';
@@ -65,6 +68,25 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, state) => AddCredentialScreen(folderId: state.pathParameters['id']),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/documents',
+                builder: (_, _) => const DocumentsScreen(),
+                routes: [
+                  // Ids are random and say nothing about the note or file.
+                  GoRoute(
+                    path: 'note/:id',
+                    builder: (_, state) => NoteScreen(id: state.pathParameters['id']!),
+                  ),
+                  GoRoute(
+                    path: 'file/:id',
+                    builder: (_, state) => FileScreen(id: state.pathParameters['id']!),
                   ),
                 ],
               ),

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update object_deletions set next_attempt_at = now() + make_interval(secs => $2) where object_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5497b1bde9c965f72feb1136f46e2765e8de14c6aa1db5b90d631ad97fc2820c"
+}

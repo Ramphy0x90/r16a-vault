@@ -52,6 +52,7 @@ pub async fn auth_config(State(state): State<AppState>) -> Json<AuthConfigRespon
     let oidc = state.config.oidc.as_ref();
     Json(AuthConfigResponse {
         registration_enabled: state.config.registration_enabled,
+        files_enabled: state.store.is_some(),
         oidc_enabled: oidc.is_some(),
         oidc_display_name: oidc.map(|o| o.display_name.clone()),
         privacy_url: state.config.privacy_url.clone(),

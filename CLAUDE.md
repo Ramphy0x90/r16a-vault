@@ -1,6 +1,6 @@
 # Zaltys
 
-Zaltys is a self-hosted, zero-knowledge credential vault. All vault crypto runs on the client, so the server stores only ciphertext it cannot decrypt. It is a Rust (axum) backend on PostgreSQL, an Angular web app, a Flutter mobile app and a Manifest V3 browser extension.
+Zaltys is a self-hosted, zero-knowledge credential vault with secure notes and encrypted files. All vault crypto runs on the client, so the server stores only ciphertext it cannot decrypt. It is a Rust (axum) backend on PostgreSQL with Garage (S3) for file content, an Angular web app, a Flutter mobile app and a Manifest V3 browser extension.
 
 The repo, crates, packages and env vars still use the old name `r16a-vault` / `R16A_`. Keep those identifiers; say "Zaltys" in prose and user-facing text.
 
@@ -19,7 +19,10 @@ Breaking any of these is a security bug. Details live in `docs/SPEC.md`.
 
 - The server never receives the master password, master key, wrap key or unwrapped vault key (SPEC 3, 3.3).
 - The vault key exists only in client memory and is never written to any storage (SPEC 2.1, 8.2, 9.2).
-- Every credential blob is XChaCha20-Poly1305 with the vault key, a fresh random 24 byte nonce, and AAD `r16a-vault:cred:v1:{id}:{meta|secret}` (SPEC 3.4, 3.5). Folder names are sealed the same way with AAD `r16a-vault:folder:v1:{id}:name` (SPEC 3.6.1).
+- Every credential blob is XChaCha20-Poly1305 with the vault key, a fresh random 24 byte nonce, and AAD `r16a-vault:cred:v1:{id}:{meta|secret}` (SPEC 3.4, 3.5). Folder names are sealed the same way with AAD `r16a-vault:folder:v1:{id}:name` (SPEC 3.6.1), notes with `r16a-vault:note:v1:{id}:{meta|secret}` and file meta with `r16a-vault:file:v1:{id}:meta` (DOCUMENTS_SPEC 3).
+- Every file has its own random key, wrapped by the vault key under `r16a-vault:filekey:v1:{id}`. File content is `0x01 ‖ secretstream header ‖ 64 KiB chunks`, the last one `sodium_pad`ded and tagged FINAL, every chunk with additional data `r16a-vault:file:v1:{id}:content`. Readers refuse anything short of exactly one FINAL at the end (DOCUMENTS_SPEC 3.5).
+- Decrypted files are never rendered as documents in the web app. Previews are chosen from magic bytes (PNG, JPEG, GIF, WebP, PDF on canvas), downloads are always `application/octet-stream` (DOCUMENTS_SPEC 8.4). On mobile, plaintext touches disk only in the private `zaltys-docs` temp folder, which is wiped on lock and at start (DOCUMENTS_SPEC 9.4).
+- File and note queries are scoped by the session's `user_id` like credentials. Every `files` row delete queues its object through a trigger, so files are never removed with `TRUNCATE`.
 - `wrappedVaultKey` is returned only after an `authKey` proof, by login or `/auth/unlock`, never by `/me` (SPEC 4.5, D1).
 - Every credential query is scoped by the session's `user_id`. Foreign ids return 404, never 403 (SPEC 5, R7).
 - `packages/vault-core` (web and extension) and the Flutter client must both pass `shared/crypto-test-vectors.json`. A crypto change means new vectors and both implementations changed together (SPEC 3.8).
@@ -28,7 +31,7 @@ Breaking any of these is a security bug. Details live in `docs/SPEC.md`.
 
 ## Architecture
 
-Same-origin deployment. nginx serves the web app at `/` and proxies `/api` to the backend, so the API emits no CORS headers. The web client authenticates with an HttpOnly `__Host-session` cookie plus a CSRF header and Origin check. Mobile and the browser extension use a bearer token. The extension's sign-in requests pass the CSRF layer from any well formed extension origin with the custom header and no session cookie. `R16A_EXTENSION_ORIGINS` optionally restricts them. The server stores an Argon2id hash of `auth_key`, the SHA-256 of session tokens, and opaque blobs. Per-account login throttling lives in PostgreSQL, so it holds across replicas.
+Same-origin deployment. nginx serves the web app at `/` and proxies `/api` to the backend, so the API emits no CORS headers. The web client authenticates with an HttpOnly `__Host-session` cookie plus a CSRF header and Origin check. Mobile and the browser extension use a bearer token. The extension's sign-in requests pass the CSRF layer from any well formed extension origin with the custom header and no session cookie. `R16A_EXTENSION_ORIGINS` optionally restricts them. The server stores an Argon2id hash of `auth_key`, the SHA-256 of session tokens, and opaque blobs. File content streams through the backend to Garage, never presigned. Per-account login throttling lives in PostgreSQL, so it holds across replicas.
 
 ```
 master_password (NFC) + kdf_salt --Argon2id (client, >= 64 MiB, t>=3)--> master_key
@@ -46,21 +49,21 @@ credential = meta blob + secret blob, each sealed with vault_key and AAD bound t
 - `extension/` browser extension for Chromium and Firefox (WXT).
 - `packages/` shared TypeScript for web and the extension. `vault-core` holds crypto, TOTP, generator and URL matching; `design-tokens` holds the colour tokens.
 - Root `package.json` is an npm workspace over `packages/*`, `web` and `extension`, with one lockfile. Run `npm ci` at the root.
-- `shared/` crypto test vectors, the EFF wordlist, the vector generator (`scripts/`) and the independent RustCrypto checker (`tools/vector-verify`).
-- `deploy/` Docker Compose (prod-like and dev) and Kubernetes manifests.
-- `docs/` SPEC (source of truth), DECISIONS, OPERATING guide, privacy notice template, generated `openapi.json`.
+- `shared/` crypto test vectors (with file content streams in `vectors/`), the EFF wordlist, the vector generator (`scripts/`) and the independent RustCrypto and dryoc checker (`tools/vector-verify`).
+- `deploy/` Docker Compose (prod-like and dev, both with Garage) and Kubernetes manifests.
+- `docs/` SPEC (source of truth), DOCUMENTS_SPEC (notes and files), DECISIONS, OPERATING guide, privacy notice template, generated `openapi.json`.
 - `.github/workflows/deploy.yaml` CI that tests, scans, builds, pushes and deploys on push to `main`.
 
 ## Commands
 
-All verified on 2026-11-10. Node work needs Node 24.22.2 (`source ~/.nvm/nvm.sh && nvm use 24.22.2`) and `npm ci` at the repo root.
+All verified on 2026-11-10, and again with the document vault on 2026-12-13. Node work needs Node 24.22.2 (`source ~/.nvm/nvm.sh && nvm use 24.22.2`) and `npm ci` at the repo root.
 
 | Task | Command |
 |---|---|
-| Dev database | `docker compose -f deploy/compose/docker-compose.dev.yml up -d` |
+| Dev database and Garage | `docker compose -f deploy/compose/docker-compose.dev.yml up -d` |
 | Whole stack in Docker | `cd deploy/compose && cp .env.example .env` (fill it), then `docker compose up -d --build` |
 | Backend run | `cd backend && cargo run` (reads `backend/.env` in debug builds) |
-| Backend test | `cd backend && DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test` |
+| Backend test | `cd backend && DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test` (file tests use the dev Garage) |
 | Backend lint | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo deny check` |
 | Web run | `cd web && npm start` (port 4200, proxies `/api` to 8081) |
 | Web test, lint, build | `npm test`, `npm run lint`, `npm run build` |
@@ -87,6 +90,7 @@ Per-app details and less common commands are in each app's `CLAUDE.md`.
 - [backend/CLAUDE.md](backend/CLAUDE.md), [web/CLAUDE.md](web/CLAUDE.md), [mobile/CLAUDE.md](mobile/CLAUDE.md), [extension/CLAUDE.md](extension/CLAUDE.md), [deploy/CLAUDE.md](deploy/CLAUDE.md)
 - [docs/EXTENSION_SPEC.md](docs/EXTENSION_SPEC.md) for the extension's threat model, permissions and fill rules
 - [docs/SPEC.md](docs/SPEC.md) for crypto, API contract, data model and threat model
+- [docs/DOCUMENTS_SPEC.md](docs/DOCUMENTS_SPEC.md) for notes and files, their crypto, storage and limits
 - [docs/DECISIONS.md](docs/DECISIONS.md) for why things are the way they are
 - [docs/OPERATING.md](docs/OPERATING.md) for running Zaltys for other people (GDPR, retention, incidents)
 

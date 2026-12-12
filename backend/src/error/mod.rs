@@ -34,6 +34,14 @@ pub enum AppError {
     PayloadTooLarge(&'static str),
     #[error("too many requests")]
     TooManyRequests { retry_after: Duration },
+    /// A per user cap on concurrent work, such as unfinished uploads. Waiting does not help,
+    /// finishing or cancelling the other work does, so no Retry-After is sent.
+    #[error("too many in progress")]
+    TooManyInProgress(&'static str),
+    #[error("length required")]
+    LengthRequired,
+    #[error("service unavailable")]
+    Unavailable(&'static str),
     #[error("internal error")]
     Internal(String),
 }
@@ -84,6 +92,21 @@ impl IntoResponse for AppError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "too-many-requests",
                 "Too many attempts. Please wait and try again.",
+            ),
+            Self::TooManyInProgress(slug) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                *slug,
+                "Too much is already in progress. Finish or cancel it first.",
+            ),
+            Self::LengthRequired => (
+                StatusCode::LENGTH_REQUIRED,
+                "length-required",
+                "The request must state its length.",
+            ),
+            Self::Unavailable(slug) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                *slug,
+                "This feature is not available on this server.",
             ),
             Self::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,

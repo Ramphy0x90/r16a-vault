@@ -727,8 +727,8 @@ async fn panics_are_rendered_with_headers(db: PgPool) {
         StatusCode::OK
     }
     let extra = Router::new().route("/boom", get(boom));
-    let router = app::router_with(state, extra).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1))));
-    let app = TestApp { router, db };
+    let router = app::router_with(state.clone(), extra).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1))));
+    let app = TestApp { router, db, state };
     let r = app.send(Request::get("/boom").body(Body::empty()).unwrap()).await;
     assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(r.problem_type(), "urn:r16a:problem:internal");

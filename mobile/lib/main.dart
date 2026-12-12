@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/files/doc_temp.dart';
 import 'core/prefs/prefs.dart';
 
 Future<void> main() async {
@@ -13,6 +14,8 @@ Future<void> main() async {
   LicenseRegistry.addLicense(
     () => Stream.value(const LicenseEntryWithLineBreaks(['EFF large wordlist'], effWordlistAttribution)),
   );
+  // Plaintext a crashed or killed session may have left for another app.
+  await DocTemp.wipe();
   final prefs = await SharedPreferences.getInstance();
   runApp(ProviderScope(overrides: [prefsProvider.overrideWithValue(prefs)], child: const R16aVaultApp()));
 }

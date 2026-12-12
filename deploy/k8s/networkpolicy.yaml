@@ -1,0 +1,44 @@
+# Egress for the backend pods, including the migrate init container (DOCUMENTS_SPEC 10.2,
+# decision 043). Ingress is not restricted, so Traefik reaches the pods as before.
+# Allowed: cluster DNS, the shared PostgreSQL, and the two Garage nodes outside the cluster
+# on the S3 API port. Nothing else, so turning on OIDC later needs a rule for the provider.
+# The Garage port is 3900 by default. Change it in the last rule if the nodes use another.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: r16a-vault-backend-egress
+  namespace: r16a-vault
+spec:
+  podSelector:
+    matchLabels:
+      app: r16a-vault-backend
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: r16a-databases
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 192.168.1.111/32
+        - ipBlock:
+            cidr: 192.168.1.112/32
+      ports:
+        - protocol: TCP
+          port: 3900

@@ -9,6 +9,8 @@ import '../../core/clipboard/clipboard_service.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../core/totp/totp.dart';
 import '../../core/vault/vault_controller.dart';
+import '../documents/attachments_section.dart';
+import '../documents/documents_controller.dart';
 import 'credentials_controller.dart';
 import 'folder_widgets.dart';
 import '../../core/ui/tabler_icon.dart';
@@ -147,12 +149,21 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
     }
   }
 
+  String get _attachmentNote {
+    final n = ref.read(documentsProvider).value?.attachmentsOf(widget.id).length ?? 0;
+    return switch (n) {
+      0 => '',
+      1 => ' Its attachment is deleted too.',
+      _ => ' Its $n attachments are deleted too.',
+    };
+  }
+
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete credential'),
-        content: Text('Delete ${widget.meta.name}? This cannot be undone.'),
+        content: Text('Delete ${widget.meta.name}?$_attachmentNote This cannot be undone.'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(
@@ -166,6 +177,8 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
     if (confirmed != true || !mounted) return;
     try {
       await ref.read(credentialsProvider.notifier).remove(widget.id);
+      // The server deletes attachments with their credential.
+      ref.read(documentsProvider.notifier).forgetAttachmentsOf(widget.id);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) setState(() => _error = messageFor(e));
@@ -250,6 +263,8 @@ class _CredentialDetailsSheetState extends ConsumerState<CredentialDetailsSheet>
                 onToggle: totp == null ? _showTotp : _hideTotp,
                 onCopy: _copyTotp,
               ),
+            const SizedBox(height: 8),
+            AttachmentsSection(credentialId: widget.id),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

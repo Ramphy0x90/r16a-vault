@@ -43,3 +43,6 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 
+
+# Copied from pdfjs-dist by scripts/sync-shared.mjs on every build.
+/public/assets/pdfjs/

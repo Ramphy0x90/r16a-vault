@@ -7,7 +7,7 @@ use utoipa::OpenApi;
     info(
         title = "r16a-vault API",
         version = "1",
-        description = "Zero knowledge credential vault. Credential fields are opaque ciphertext produced by the clients."
+        description = "Zero knowledge credential vault. Credential, note and file fields are opaque ciphertext produced by the clients."
     ),
     paths(
         crate::auth::handlers::auth_config,
@@ -34,8 +34,24 @@ use utoipa::OpenApi;
         crate::folders::handlers::create,
         crate::folders::handlers::rename,
         crate::folders::handlers::delete,
+        crate::notes::handlers::list,
+        crate::notes::handlers::create,
+        crate::notes::handlers::get,
+        crate::notes::handlers::update,
+        crate::notes::handlers::delete,
+        crate::files::handlers::list,
+        crate::files::handlers::create,
+        crate::files::handlers::get,
+        crate::files::handlers::upload,
+        crate::files::handlers::complete,
+        crate::files::handlers::download,
+        crate::files::handlers::attach,
+        crate::files::handlers::delete,
+        crate::files::handlers::list_for_credential,
+        crate::files::handlers::usage,
     ),
-    tags((name = "auth"), (name = "oidc"), (name = "account"), (name = "credentials"), (name = "folders"))
+    tags((name = "auth"), (name = "oidc"), (name = "account"), (name = "credentials"), (name = "folders"),
+        (name = "notes"), (name = "files"))
 )]
 pub struct ApiDoc;
 
