@@ -36,7 +36,10 @@ x-logging: &logging
 services:
   db:
     <<: *logging
-    image: postgres:18
+    # The version and digest production and scripts/ci.sh run. The 15 image keeps its data
+    # directly in /var/lib/postgresql/data and declares that path a volume, so the named
+    # volume must be mounted there, or Docker adds an anonymous one that `down` loses.
+    image: postgres:15.20@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -45,7 +48,7 @@ services:
     ports:
       - "127.0.0.1:${R16A_DEV_DB_PORT:-5432}:5432"
     volumes:
-      - pgdata-dev:/var/lib/postgresql
+      - pgdata-dev:/var/lib/postgresql/data
       - ./init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d r16a"]

@@ -40,6 +40,11 @@ docker compose up -d --build  # http://localhost:8080
 docker compose down           # stop (add -v to also delete the database)
 ```
 
+> **Upgrading from PostgreSQL 18.** Both compose stacks now run PostgreSQL 15.20, the version production runs. A database volume created by the earlier `postgres:18` image cannot be opened by 15. The `db` container stops with `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty` and leaves the old data alone. Delete the old volume once:
+>
+> - Dev stack: `docker compose -f docker-compose.dev.yml --profile backend --profile web down -v`. This also empties the dev Garage, so the dev accounts and files are gone.
+> - Prod-like stack: if the data matters, export it from the vault apps first, or `pg_dump` it while the old image still runs. A dump made by `pg_dump` 18 can contain settings 15 rejects (such as `SET transaction_timeout`), so check it before restoring. Then `docker compose down`, and `docker volume rm compose_pgdata`, using your project name in place of `compose`. Plain `down -v` also deletes the Garage volumes and every stored file.
+
 ### Mix and match for development
 
 `deploy/compose/docker-compose.dev.yml` always starts PostgreSQL. Profiles add the backend and the web app in Docker. Everything uses throwaway dev credentials and binds to 127.0.0.1 only.
@@ -51,7 +56,7 @@ cd deploy/compose
 docker compose -f docker-compose.dev.yml up -d
 ```
 
-This starts PostgreSQL 18 on `127.0.0.1:5432`. The `r16a` database and both roles are created on first start. If you already run a Postgres on 5432, use another port with `R16A_DEV_DB_PORT=5433` and change the URLs in `backend/.env` to match.
+This starts PostgreSQL 15.20, the production version, on `127.0.0.1:5432`. The `r16a` database and both roles are created on first start. If you already run a Postgres on 5432, use another port with `R16A_DEV_DB_PORT=5433` and change the URLs in `backend/.env` to match.
 
 **2. Backend.** Pick one of these.
 

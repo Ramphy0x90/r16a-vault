@@ -271,3 +271,9 @@ Consequences: PDFium parses untrusted PDFs natively. The pin should be lifted wi
 Context: `cargo deny` failed on the committed lockfile with today's advisory database (serde_json, url, curve25519-dalek, and yanked serde and pin-project-lite), independent of the new crates.
 Decision: Patch updates of those crates, and `deny.toml` ignores RUSTSEC-2026-0543 (chrono is unmaintained, with no vulnerability) because `openidconnect` and `oauth2` still require it. The backend MSRV moves to 1.94.1, which the AWS crates need.
 Consequences: `cargo deny check` passes. Revisit the chrono entry when `openidconnect` drops it.
+
+### 046 One CI script for local runs and the workflow
+2026-12-13 · accepted
+Context: Commit 5fc4eda failed in CI on two timeouts that passed locally. Postgres on the runner's disk made `sqlx::test` inserts take seconds, so registrations hit the 15 s request timeout, and Chromium's cold first launch used up the first end to end test's 30 s. The workflow and local commands had also drifted (Rust was floating stable, fmt and the sqlx cache check ran nowhere).
+Decision: `scripts/ci.sh` holds every check and pinned version of the test-backend, test-web, test-extension and security jobs, and the workflow only calls it. The throwaway PostgreSQL 15 and Garage keep their data in tmpfs, PostgreSQL without fsync. Readiness is probed over TCP. The test PostgreSQL image is pinned by digest to 15.20, the version production runs. On 2026-12-13 the dev and prod-like compose stacks moved from `postgres:18` to the same pinned image, so every environment runs one PostgreSQL. Their volumes made by 18 must be deleted once (README). Playwright warms Chromium once in a global setup. Test assertions and timeouts are unchanged.
+Consequences: A local pass of the script is the CI pass. Tool bumps happen in the script. OWASP Dependency-Check and Trivy stay workflow actions because they need the NVD key and their own databases.

@@ -12,6 +12,7 @@ The repo, crates, packages and env vars still use the old name `r16a-vault` / `R
 - Comments explain behaviour, intent, invariants and the non-obvious why. Never restate the code. No colon and no em dash inside comment sentences.
 - Verify library versions against the registry (crates.io, npm, pub.dev) before adding or bumping, never from memory.
 - Secrets never have defaults. At startup the backend refuses a missing required secret and any placeholder or repetitive secret value.
+- A task is not done until `scripts/ci.sh` passes. The report must include the final lines of its output. Never claim tests pass without that output.
 
 ## Security invariants
 
@@ -52,7 +53,8 @@ credential = meta blob + secret blob, each sealed with vault_key and AAD bound t
 - `shared/` crypto test vectors (with file content streams in `vectors/`), the EFF wordlist, the vector generator (`scripts/`) and the independent RustCrypto and dryoc checker (`tools/vector-verify`).
 - `deploy/` Docker Compose (prod-like and dev, both with Garage) and Kubernetes manifests.
 - `docs/` SPEC (source of truth), DOCUMENTS_SPEC (notes and files), DECISIONS, OPERATING guide, privacy notice template, generated `openapi.json`.
-- `.github/workflows/deploy.yaml` CI that tests, scans, builds, pushes and deploys on push to `main`.
+- `.github/workflows/deploy.yaml` CI that tests, scans, builds, pushes and deploys on push to `main`. Its check jobs only call `scripts/ci.sh`.
+- `scripts/ci.sh` every check of the test-backend, test-web, test-extension and security jobs, with the pinned tool versions and its own throwaway PostgreSQL 15 and Garage.
 
 ## Commands
 
@@ -60,6 +62,7 @@ All verified on 2026-11-10, and again with the document vault on 2026-12-13. Nod
 
 | Task | Command |
 |---|---|
+| Everything CI checks | `scripts/ci.sh`, or sections `scripts/ci.sh backend web extension security` (needs Docker, rustup, Node) |
 | Dev database and Garage | `docker compose -f deploy/compose/docker-compose.dev.yml up -d` |
 | Whole stack in Docker | `cd deploy/compose && cp .env.example .env` (fill it), then `docker compose up -d --build` |
 | Backend run | `cd backend && cargo run` (reads `backend/.env` in debug builds) |

@@ -13,76 +13,24 @@ on:
 # Third party actions are pinned to commit SHAs because a moved tag could otherwise run
 # foreign code on the runner that holds the registry login and the cluster kubeconfig.
 jobs:
+    # The four check jobs run scripts/ci.sh, which holds every command and pinned version, so a
+    # local run of the script and CI cannot drift apart. It starts and removes its own
+    # PostgreSQL and Garage containers.
     test-backend:
         runs-on: self-hosted
-        env:
-            SQLX_OFFLINE: "true"
 
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+            # Only makes sure rustup exists. The script installs and uses its pinned toolchain.
             - name: Set up Rust
               uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
               with:
-                  toolchain: stable
-                  components: clippy
+                  toolchain: "1.100.1"
+                  components: clippy, rustfmt
 
-            - name: Start throwaway PostgreSQL
-              # sqlx::test creates a fresh database per test, so it needs its own server. The
-              # major version matches the shared cluster database, so schema features it lacks
-              # fail here instead of in the migrate init container.
-              run: |
-                  docker run -d --rm --name "pg-$GITHUB_RUN_ID" -e POSTGRES_PASSWORD=postgres \
-                      -p 127.0.0.1::5432 postgres:15
-                  port=$(docker port "pg-$GITHUB_RUN_ID" 5432/tcp | head -1 | cut -d: -f2)
-                  echo "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:$port/postgres" >> "$GITHUB_ENV"
-                  for _ in $(seq 30); do docker exec "pg-$GITHUB_RUN_ID" pg_isready -U postgres && break; sleep 1; done
-
-            - name: Start throwaway Garage
-              # File tests stream to real object storage, the version production runs. Keys
-              # are generated per run and the same init script as compose creates the bucket.
-              run: |
-                  net="garage-$GITHUB_RUN_ID"
-                  docker network create "$net"
-                  rpc=$(openssl rand -hex 32); admin=$(openssl rand -hex 24)
-                  key="GK$(openssl rand -hex 12)"; secret=$(openssl rand -hex 32)
-                  echo "::add-mask::$secret"
-                  docker run -d --rm --name "$net" --network "$net" -p 127.0.0.1::3900 \
-                      -e GARAGE_RPC_SECRET="$rpc" -e GARAGE_ADMIN_TOKEN="$admin" \
-                      -v "$PWD/deploy/compose/garage/garage.toml:/etc/garage.toml:ro" \
-                      dxflrs/garage:v1.0.1@sha256:a5706cf1f3d7b349ac5133ec59ad8181b709270b75e5f2fa7b3e1a5c07d67137
-                  docker run --rm --network "$net" -e GARAGE_ADMIN_URL="http://$net:3903" \
-                      -e GARAGE_ADMIN_TOKEN="$admin" -e S3_ACCESS_KEY_ID="$key" \
-                      -e S3_SECRET_ACCESS_KEY="$secret" -e S3_BUCKET=zaltys \
-                      -v "$PWD/deploy/compose/garage/garage-init.sh:/garage-init.sh:ro" \
-                      --entrypoint /bin/sh \
-                      curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c \
-                      /garage-init.sh
-                  port=$(docker port "$net" 3900/tcp | head -1 | cut -d: -f2)
-                  {
-                    echo "R16A_TEST_S3_ENDPOINT=http://127.0.0.1:$port"
-                    echo "R16A_TEST_S3_BUCKET=zaltys"
-                    echo "R16A_TEST_S3_ACCESS_KEY_ID=$key"
-                    echo "R16A_TEST_S3_SECRET_ACCESS_KEY=$secret"
-                  } >> "$GITHUB_ENV"
-
-            - name: Backend clippy
-              working-directory: backend
-              run: cargo clippy --all-targets --locked -- -D warnings
-
-            - name: Backend tests
-              working-directory: backend
-              run: cargo test --locked
-
-            - name: Stop PostgreSQL
-              if: always()
-              run: docker rm -f "pg-$GITHUB_RUN_ID" || true
-
-            - name: Stop Garage
-              if: always()
-              run: |
-                  docker rm -f "garage-$GITHUB_RUN_ID" || true
-                  docker network rm "garage-$GITHUB_RUN_ID" || true
+            - name: Backend checks
+              run: scripts/ci.sh backend
 
     test-web:
         runs-on: self-hosted
@@ -97,16 +45,8 @@ jobs:
                   cache: npm
                   cache-dependency-path: package-lock.json
 
-            - name: Web lint and tests
-              run: |
-                  npm ci
-                  npm run format:check --workspace @zaltys/vault-core
-                  npm run typecheck --workspace @zaltys/vault-core
-                  npm test --workspace @zaltys/vault-core
-                  cd web
-                  npm run sync-shared
-                  npm run lint
-                  npm test
+            - name: Web checks
+              run: scripts/ci.sh web
 
     # The extension is not deployed to the cluster, so this job gates nothing but itself.
     test-extension:
@@ -122,28 +62,8 @@ jobs:
                   cache: npm
                   cache-dependency-path: package-lock.json
 
-            - name: Type check, format, unit tests, builds
-              run: |
-                  npm ci
-                  cd extension
-                  npm run typecheck
-                  npm run format:check
-                  npm test
-                  npm run build:firefox
-                  npx --yes web-ext@10.8.0 lint --source-dir .output/firefox-mv3
-
-            # Chromium needs system libraries the self-hosted runner does not have, so the tests
-            # run in Playwright's own image instead of installing packages on the runner host.
-            # The image tag must match @playwright/test in extension/package.json, and the digest
-            # pins it like the actions above.
-            - name: Chromium end to end tests
-              working-directory: extension
-              run: |
-                  npx wxt build -b chrome
-                  docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 \
-                      -v "$GITHUB_WORKSPACE:/work" -w /work/extension \
-                      mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d \
-                      npx playwright test extension.spec.ts
+            - name: Extension checks
+              run: scripts/ci.sh extension
 
     security:
         runs-on: self-hosted
@@ -151,19 +71,18 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - name: Rust advisories and licences (cargo deny)
-              uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+            - name: Set up Rust
+              uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
               with:
-                  manifest-path: backend/Cargo.toml
+                  toolchain: "1.100.1"
 
             - name: Set up Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: "24.22.2"
 
-            - name: npm audit
-              # The workspace root lockfile covers web, the extension and the shared packages.
-              run: npm audit --omit=dev --audit-level=high
+            - name: cargo deny and npm audit
+              run: scripts/ci.sh security
 
             - name: OWASP Dependency Check
               uses: dependency-check/Dependency-Check_Action@75ba02d6183445fe0761d26e836bde58b1560600 # 1.1.0
