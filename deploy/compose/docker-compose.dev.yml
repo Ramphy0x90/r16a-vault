@@ -145,7 +145,6 @@ services:
       R16A_WEB_LISTEN: 127.0.0.1:8080
     tmpfs:
       - /tmp
-      - /etc/nginx/conf.d:uid=101,gid=101
 
 volumes:
   pgdata-dev: {}

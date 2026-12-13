@@ -138,7 +138,6 @@ services:
       R16A_BACKEND_UPSTREAM: backend:8081
     tmpfs:
       - /tmp
-      - /etc/nginx/conf.d:uid=101,gid=101
     ports:
       - "127.0.0.1:${R16A_HTTP_PORT:-8080}:8080"
     depends_on:

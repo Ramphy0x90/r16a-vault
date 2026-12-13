@@ -56,6 +56,8 @@ Controls are 36 px on fine pointers and 44 px on touch, with 16 px inputs on tou
 
 - With few CPUs (CI runners, `taskset -c 0`), Vitest runs several spec files in one worker that shares `document`. A service that never removes its listeners keeps reacting to events from later files. Reproduce with `taskset -c 0 npx ng test --watch=false`.
 - Every nginx `location` that adds a header must `include /etc/nginx/snippets/security-headers.conf`, because `add_header` in a location drops all inherited headers.
+- The image is the official `nginx` stable Alpine image run as uid 101, not `nginxinc/nginx-unprivileged` (decision 047). The root filesystem is read only, so every writable path is under `/tmp`. The entrypoint renders `templates/conf.d/default.conf.template` to `/tmp/conf.d/default.conf` (`NGINX_ENVSUBST_OUTPUT_DIR=/tmp`), which `nginx.conf` includes.
+- When bumping nginx, check the version against nginx.org's security advisories, not only Trivy. Trivy cleared mainline 1.31.7 although it carried six fixed CVEs.
 - The nginx template is rendered with envsubst, which only replaces variables that are defined. Give every new `R16A_*` variable an `ENV` default in the `Dockerfile`, or it stays literal in the config.
 - `@zaltys/vault-core` ships TypeScript source, not built JavaScript. `angular.json` excludes it from the dev server's dependency pre-bundling (`serve.options.prebundle.exclude`), otherwise `ng serve` fails with `Could not resolve './protocol'` while `ng build` still works. Any new source-only workspace package needs the same entry.
 - `ng serve` sends no CSP, so CSP and Trusted Types violations show up only in the Docker or production build.

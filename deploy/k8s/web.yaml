@@ -52,12 +52,10 @@ spec:
             limits:
               cpu: "250m"
               memory: "64Mi"
-          # nginx writes its rendered config and temp files here, the rest stays read only.
+          # nginx writes its pid, temp files and rendered site config here, the rest stays read only.
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            - name: conf
-              mountPath: /etc/nginx/conf.d
           livenessProbe:
             httpGet:
               path: /healthz
@@ -70,8 +68,6 @@ spec:
             periodSeconds: 5
       volumes:
         - name: tmp
-          emptyDir: {}
-        - name: conf
           emptyDir: {}
 ---
 apiVersion: v1
