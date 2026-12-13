@@ -275,6 +275,19 @@ kubectl apply -f deploy/k8s/networkpolicy.yaml -f deploy/k8s/backend.yaml -f dep
 kubectl -n r16a-vault rollout restart deploy   # on later releases
 ```
 
+Files are off until object storage is set up, and notes work without it. To turn files on, create the Garage bucket and key ([docs/OPERATING.md](docs/OPERATING.md) section 9), then add all four keys to `deploy/k8s/secret.yaml` and restart the backend:
+
+```sh
+# S3_ENDPOINT           http://192.168.1.111:3900 (or 192.168.1.112, both allowed by networkpolicy.yaml)
+# S3_BUCKET             zaltys
+# S3_ACCESS_KEY_ID      GK followed by 24 hex characters
+# S3_SECRET_ACCESS_KEY  64 hex characters
+kubectl apply -f deploy/k8s/secret.yaml
+kubectl -n r16a-vault rollout restart deployment/r16a-vault-backend
+```
+
+All four are optional in `backend.yaml`, so a Secret without them starts the backend with files off. Setting only some of them stops the backend at startup with an error naming the missing ones.
+
 Migrations run in an init container of the backend pod with the schema owner credentials; the server container itself only gets the runtime role. Both containers run as non root with a read only filesystem and no capabilities.
 
 `R16A_TRUSTED_PROXY_CIDRS` in `backend.yaml` trusts the private ranges (Traefik pods) and Cloudflare's published ranges, so the per IP rate limit sees real client addresses. That assumes Traefik is configured to trust Cloudflare's forwarded headers (`forwardedHeaders.trustedIPs`); otherwise all clients share Cloudflare's addresses for rate limiting. Keep the Cloudflare list in sync with https://www.cloudflare.com/ips.

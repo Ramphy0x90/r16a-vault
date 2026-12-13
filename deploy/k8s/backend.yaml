@@ -79,22 +79,33 @@ spec:
                   name: r16a-vault-secret
                   key: AUTH_PEPPER
             # Encrypted file content goes to the homelab Garage outside the cluster, reached
-            # only through the egress policy in networkpolicy.yaml. The second node,
-            # 192.168.1.112, is allowed there too, so switching nodes is an edit of this value.
+            # only through the egress policy in networkpolicy.yaml. All four settings come
+            # from the Secret and are optional, because the backend runs with files off when
+            # none is set (DOCUMENTS_SPEC Q2) and refuses to start with only some of them.
             - name: R16A_S3_ENDPOINT
-              value: "http://192.168.1.111:3900"
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-vault-secret
+                  key: S3_ENDPOINT
+                  optional: true
             - name: R16A_S3_BUCKET
-              value: "zaltys"
+              valueFrom:
+                secretKeyRef:
+                  name: r16a-vault-secret
+                  key: S3_BUCKET
+                  optional: true
             - name: R16A_S3_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: r16a-vault-secret
                   key: S3_ACCESS_KEY_ID
+                  optional: true
             - name: R16A_S3_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: r16a-vault-secret
                   key: S3_SECRET_ACCESS_KEY
+                  optional: true
             - name: R16A_FILE_MAX_BYTES
               value: "26214400"
             - name: R16A_STORAGE_QUOTA_BYTES

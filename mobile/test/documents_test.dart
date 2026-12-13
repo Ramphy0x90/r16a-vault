@@ -160,8 +160,17 @@ void main() {
     expect(container.read(documentQueryProvider), '');
   });
 
-  test('does not ask for files when the server has no storage', () async {
-    final api = _FakeApi(const [], const [], filesEnabled: false);
+  test('does not ask for files when the server has no storage, and notes keep working', () async {
+    final key = SecureKey.random(sodium, 32);
+    const noteId = '0192f6c8-9e41-4c3b-a7d2-6f1b3c8e5a43';
+    final sealed = doc.sealNote(sodium, key, noteId, {'title': 'Codes'}, {'body': 'abcd'});
+    final api = _FakeApi(
+      [
+        {'id': noteId, 'meta': sealed.meta, 'secret': sealed.secret, 'version': 3},
+      ],
+      const [],
+      filesEnabled: false,
+    );
     final container = ProviderContainer(
       overrides: [
         apiClientProvider.overrideWithValue(api),
@@ -170,9 +179,15 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(documentsProvider, (_, _) {}, fireImmediately: true);
-    container.read(vaultProvider.notifier).setUnlocked('alice', SecureKey.random(sodium, 32));
+    container.read(vaultProvider.notifier).setUnlocked('alice', SecureKey.fromList(sodium, key.extractBytes()));
     final state = await container.read(documentsProvider.future);
     expect(state.filesEnabled, isFalse);
     expect(api.listedFiles, isFalse);
+    expect(state.notes.single.title, 'Codes');
+    final controller = container.read(documentsProvider.notifier);
+    final opened = await controller.openNote(noteId);
+    expect(opened.body, 'abcd');
+    final saved = await controller.updateNote(opened, 'Codes v2', 'efgh');
+    expect(saved.version, 4);
   });
 }

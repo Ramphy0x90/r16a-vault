@@ -14,6 +14,12 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name} is invalid, {reason}")]
     Invalid { name: &'static str, reason: String },
+    /// Names every variable of the group that is missing, so one restart is enough to fix it.
+    #[error("{group} is only partly configured, {} not set. Set all of its settings or none", .missing.join(", "))]
+    Incomplete {
+        group: &'static str,
+        missing: Vec<&'static str>,
+    },
 }
 
 /// Client Argon2id parameters the server hands out to new or unknown accounts.
@@ -130,9 +136,17 @@ const S3_VARS: [&str; 4] = [
 /// The S3 settings are a group. None set disables files, a partial set is a mistake that
 /// would otherwise only show up on the first upload.
 fn s3_config(get: &impl Fn(&str) -> Option<String>, dev_mode: bool) -> Result<Option<S3Config>, ConfigError> {
-    let present = S3_VARS.iter().filter(|n| get(n).is_some()).count();
-    if present == 0 {
+    // Empty values were already dropped by `from_lookup`, so a Secret key holding an empty
+    // string counts as unset here, the same as an optional secretKeyRef whose key is absent.
+    let missing: Vec<&'static str> = S3_VARS.iter().copied().filter(|n| get(n).is_none()).collect();
+    if missing.len() == S3_VARS.len() {
         return Ok(None);
+    }
+    if !missing.is_empty() {
+        return Err(ConfigError::Incomplete {
+            group: "S3 storage",
+            missing,
+        });
     }
     let required = |name: &'static str| {
         get(name)
@@ -530,7 +544,11 @@ mod tests {
         assert_eq!(cfg.documents.max_file_bytes, 25 * 1024 * 1024);
         let mut env = base();
         env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900".into());
-        assert!(matches!(load(&env), Err(ConfigError::Missing("R16A_S3_BUCKET"))));
+        assert!(matches!(
+            load(&env),
+            Err(ConfigError::Incomplete { ref missing, .. })
+                if missing == &["R16A_S3_BUCKET", "R16A_S3_ACCESS_KEY_ID", "R16A_S3_SECRET_ACCESS_KEY"]
+        ));
         env.insert("R16A_S3_BUCKET", "zaltys".into());
         env.insert("R16A_S3_ACCESS_KEY_ID", "GK0123456789abcdef01234567".into());
         env.insert(
@@ -546,6 +564,36 @@ mod tests {
         assert_eq!(cfg.s3.expect("s3").region, "garage");
         env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900/path".into());
         assert!(load(&env).is_err());
+    }
+
+    /// The Kubernetes manifest sets endpoint and bucket as plain values and reads both keys
+    /// from optional secretKeyRefs, so a Secret without the keys yields exactly this set.
+    #[test]
+    fn partial_storage_names_every_missing_setting() {
+        let mut env = base();
+        env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900".into());
+        env.insert("R16A_S3_BUCKET", "zaltys".into());
+        let msg = load(&env).expect_err("partial storage is refused").to_string();
+        assert!(msg.contains("R16A_S3_ACCESS_KEY_ID"), "{msg}");
+        assert!(msg.contains("R16A_S3_SECRET_ACCESS_KEY"), "{msg}");
+        assert!(!msg.contains("R16A_S3_BUCKET") && !msg.contains("zaltys"), "{msg}");
+    }
+
+    #[test]
+    fn empty_storage_values_count_as_unset() {
+        let mut env = base();
+        for name in S3_VARS {
+            env.insert(name, String::new());
+        }
+        assert!(load(&env).expect("all empty means files are off").s3.is_none());
+        env.insert("R16A_S3_ENDPOINT", "http://192.0.2.10:3900".into());
+        env.insert("R16A_S3_BUCKET", "zaltys".into());
+        env.insert("R16A_S3_ACCESS_KEY_ID", "  ".into());
+        assert!(matches!(
+            load(&env),
+            Err(ConfigError::Incomplete { ref missing, .. })
+                if missing == &["R16A_S3_ACCESS_KEY_ID", "R16A_S3_SECRET_ACCESS_KEY"]
+        ));
     }
 
     #[test]

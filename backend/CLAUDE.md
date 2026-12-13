@@ -38,7 +38,7 @@ The Zaltys API server. Rust 2024 (MSRV 1.94.1), axum 0.8, sqlx 0.9 on PostgreSQL
 
 ## Files and object storage
 
-DOCUMENTS_SPEC 5 to 7. The S3 group `R16A_S3_ENDPOINT`, `R16A_S3_BUCKET`, `R16A_S3_ACCESS_KEY_ID`, `R16A_S3_SECRET_ACCESS_KEY` is all or nothing, and none means files are off (`state.store` is `None`, routes answer 503). Uploads reserve quota at `POST /files` under `lock_user_quota`, then `PUT .../content` must send exactly the declared length, which `files::service::stream_to_store` counts while it pumps axum frames through `ChannelBody` into `put_object`. `/files/{id}/content` lives in its own router with its own body limit and timeout, every other route keeps `with_json_limits`. Deleting a `files` row in any way queues its object through the `files_enqueue_object_deletion` trigger, and `files::tasks` drains the queue.
+DOCUMENTS_SPEC 5 to 7. The S3 group `R16A_S3_ENDPOINT`, `R16A_S3_BUCKET`, `R16A_S3_ACCESS_KEY_ID`, `R16A_S3_SECRET_ACCESS_KEY` is all or nothing, and none means files are off (`state.store` is `None`, routes answer 503). Empty values count as unset. A partial set fails startup with `ConfigError::Incomplete`, which names every missing variable. Uploads reserve quota at `POST /files` under `lock_user_quota`, then `PUT .../content` must send exactly the declared length, which `files::service::stream_to_store` counts while it pumps axum frames through `ChannelBody` into `put_object`. `/files/{id}/content` lives in its own router with its own body limit and timeout, every other route keeps `with_json_limits`. Deleting a `files` row in any way queues its object through the `files_enqueue_object_deletion` trigger, and `files::tasks` drains the queue.
 
 ## Config
 

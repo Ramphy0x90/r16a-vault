@@ -125,12 +125,18 @@ describe('DocumentsStore', () => {
     expect(store.state()).toBe('ready');
   });
 
-  it('does not ask for files when the server has no storage', async () => {
+  it('does not ask for files when the server has no storage, and notes keep working', async () => {
     filesEnabled = false;
     files = [await file('x', null)];
+    notes = [await note('Codes')];
     await store.load();
     expect(store.filesEnabled()).toBe(false);
     expect(store.files()).toEqual([]);
+    expect(store.state()).toBe('ready');
+    const opened = await store.openNote(notes[0].id);
+    expect(opened.secret.body).toBe('body of Codes');
+    const saved = await store.updateNote(opened, 'Codes v2', 'new body');
+    expect(saved.version).toBe(4);
   });
 
   it('edits against the version it read and keeps keys from newer clients', async () => {

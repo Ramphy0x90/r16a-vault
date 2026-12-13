@@ -129,7 +129,7 @@ garage bucket allow --read --write zaltys --key zaltys
 garage key info zaltys --show-secret   # copy the key id and secret into the Kubernetes Secret
 ```
 
-Put the id and secret into `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` of `r16a-vault-secret`, and the endpoint into `R16A_S3_ENDPOINT` in `backend.yaml`. The egress NetworkPolicy allows the backend to reach 192.168.1.111 and 192.168.1.112 on port 3900 only, so change it there too if your nodes or port differ. With the settings in place, `/readyz` fails while the bucket is unreachable.
+Put all four keys into `r16a-vault-secret`: `S3_ENDPOINT` (such as `http://192.168.1.111:3900`), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, then restart the backend. `backend.yaml` reads each one as optional, so set all four or none, a partial set stops the backend at startup. The egress NetworkPolicy allows the backend to reach 192.168.1.111 and 192.168.1.112 on port 3900 only, so change it there too if your nodes or port differ. With the settings in place, `/readyz` fails while the bucket is unreachable.
 
 Without any `R16A_S3_*` setting the server runs with files turned off. Notes keep working and the apps hide file upload.
 
